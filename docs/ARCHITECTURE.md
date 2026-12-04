@@ -1,0 +1,69 @@
+# Desktop architecture
+
+## Decision
+
+Use a native C++/Win32 executable with Windows GDI/GDI+ rendering, system controls, and the Windows SQLite system component. The primary constraint is a measured 50 MB RAM budget. The existing HTML file has no persistent data format, reusable application layer, or build infrastructure to migrate.
+
+Rust/Slint was the initial candidate. Native Win32 was selected after inspecting the available toolchain and prioritizing minimal dependencies, direct memory control, and familiar Windows accessibility/keyboard behavior. This implementation targets Windows; a future macOS/Linux UI would require a separate presentation/platform layer.
+
+## Dependencies
+
+```text
+main.cpp: composition and application lifetime
+    |
+    +-- presentation/MainWindow --> application/TaskService --> TaskRepository
+    |           |                                           ^
+    |           +-------------- read queries ---------------|
+    |                                                       |
+    +-- infrastructure/SqliteRepository ---------------- implements
+                            |
+                     system winsqlite3.dll
+
+domain/Task, Query, Counts, validation: independent of the UI and database
+platform/windows_util.h: text conversion and Windows path helpers
+```
+
+One process, no local HTTP server, no browser engine, no background services, and no continuous animation. Search uses a short-lived debounce timer. Pending reminders arm one timer for the next reminder, capped at 60 seconds to accommodate clock changes and resume; no reminder timer runs when none are pending. Only one due task is read and displayed at a time. The native dialog uses a reentrancy guard, records delivery after dismissal, and leaves completion and undo history unchanged. Errors remain visible and retry after a minute.
+
+## Layers
+
+- `domain/`: task values and title validation. No Windows UI or SQL.
+- `application/`: repository interface and task use cases. A bounded, one-step undo record captures the previous task only after successful writes.
+- `infrastructure/`: SQLite C ABI loader, RAII statements, schema migrations, parameterized queries, ordered pages, aggregate counts, and transactional initialization.
+- `presentation/`: native input fields, accessible buttons, owner-drawn task rows, focus, responsive layout, high-DPI fonts, and feedback. It uses application services for writes and the repository interface for reads.
+- `platform/` and `main.cpp`: platform boundaries, local data location, startup options, optional portable mode, and an instance guard per data path.
+
+## Data model and persistence
+
+Schema version 2 stores `tasks(id, title, completed, starred, created_at, updated_at, due_at, reminder_minutes, reminder_delivered_at)`. The version 1 upgrade adds scheduling columns and a partial expression index in a transaction without replacing existing rows. A zero `due_at` means no task time; `reminder_minutes=-1` means reminders off. IDs are persistent SQLite integer keys. Timestamps are UTC Unix seconds; native date/time conversion and formatting avoid 32-bit `time_t` truncation for future task dates. A composite index supports unfinished/important/newest-first ordering. Completed tasks follow unfinished tasks.
+
+The reminder query ignores search, filters, and pagination, and returns only unfinished, scheduled, undelivered tasks. Regular updates retain delivery state when the schedule is unchanged (including undo snapshots captured before a notification); changing time or lead time rearms delivery. Conditional acknowledgement cannot dismiss a subsequently changed schedule. Deletion undo restores scheduling fields and delivery state. `platform/reminder.h` owns the native notification adapter and `platform/task_time.h` owns UTC/local Windows time conversion. Skipped daylight-saving local times fail round-trip validation; repeated local times follow the Windows conversion API. Reminders are checked on resume and system-clock changes, and missed ones catch up after reopening.
+
+Parameterized statements protect literal text. Unicode uses SQLite's UTF-16 interface. SQLite's rollback journal and FULL synchronous mode provide atomic writes. All statements are finalized by RAII and database/library handles are closed on shutdown. Newer unsupported schema versions are rejected rather than overwritten.
+
+Future schema changes must add explicit, transactional `user_version` migrations. Never replace an existing database during an upgrade. Migration tests should start from a previous schema and verify its data is retained.
+
+## Keeping memory bounded
+
+- SQL reads are capped at 256 rows by the repository interface; the UI requests 128.
+- The native list also contains at most 128 rows. This bounds allocations inside the OS accessibility provider, which exceeded the target when it enumerated a 10,001-row owner-data list during stress testing.
+- All current-page rows are fetched before updating the control. Painting and accessibility callbacks do not perform database I/O.
+- The SQLite page-cache target is 512 KiB. SQLite can use additional memory for statements and sorting; the process-level measurement is the actual acceptance criterion.
+- Undo holds one task. Search and task input have fixed length limits. Fonts and the row-height image list are recreated only on DPI changes and released after use.
+- The app uses direct native painting, small generated geometric assets, and system fonts. No full-window bitmap is retained by application code.
+
+Do not trim the working set to manufacture a low RAM reading. Record both private committed memory and total lifetime peak working set. Repeat memory verification after feature additions and dependency/toolchain changes.
+
+## Adding features
+
+For a feature such as due dates: extend the task model, add a versioned migration, add focused repository queries, implement a service action with undo semantics, then add its native UI. Validate persistence and domain behavior independently of drawing, followed by the real UI flow and memory check.
+
+Add OS reminders through a platform adapter, not through task-domain code. If sync is later requested, introduce a sync service and explicit conflict/offline semantics; do not put network calls inside the repository's local save path or UI callbacks.
+
+Keep reads synchronous only while their measured latency remains appropriate for the bounded local workload. If future queries or features become slow, use one bounded worker and marshal results to the UI thread; do not create a thread per task or introduce an unbounded event queue.
+
+## Release
+
+The Windows executable statically links its C++ runtime and loads SQLite from an absolute Windows system path. It does not search the working directory for a database DLL. Windows updates maintain that component. There are no downloaded application dependencies or third-party runtime assets.
+
+The normal release ZIP contains the executable and a short README.txt only. The USB portable ZIP adds an empty `daylight.portable` marker, enabling the existing executable-relative `data/` location without installation or manual setup. Both archives use explicit file lists so existing databases are never distributed. Portable upgrades replace the executable while retaining the marker and data folder. Normal releases store data in LocalAppData by default. The current build is unsigned; code signing and a managed installer are separate distribution work.

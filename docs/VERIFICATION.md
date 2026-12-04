@@ -1,0 +1,65 @@
+# Verification results
+
+Verified on 5 December 2026, Africa/Cairo, on Windows 10 22H2 (build 19045), with a release x86 build produced by MinGW GCC 6.3.0.
+
+## Core behavior
+
+**88 checks passed** against the real Windows SQLite component. Coverage includes title trimming/limits, Unicode whitespace, blank/control-character rejection, stable IDs, completion, important filtering, bounded pages, literal wildcard/SQL-like search, Arabic/emoji persistence, markup as plain text, aggregate counts, missing-task errors, undo of additions/edits/completion/deletion, failed-operation undo preservation, and closing/reopening a database without data loss. Scheduling checks cover optional date/time, every reminder offset, exact due boundaries, invalid edits, bounded independent reminder queries, completed/deleted task suppression, delivery acknowledgement and stale acknowledgement protection, schedule edits/clearing with undo, restart persistence and missed reminders. A real version 1 fixture preserves its IDs, flags, timestamps, and titles on migration to version 2; reopening is idempotent and newer unsupported versions are rejected. Local date conversion round-trips a 2045 task on the x86 build.
+
+## Task time and reminder UI checks
+
+In an isolated portable test app, verified native date/time/reminder controls, saved a scheduled task with a one-day reminder lead, observed the native reminder dialog, and dismissed it without completing the task. The saved database contains the task time, offset, and delivery timestamp; `integrity_check` returned `ok`. Reopening retained delivery state and did not repeat the reminder. The final normal-window screenshot confirms the corrected HH:mm time field and populated task date/reminder details. The older MinGW headers misdefine the Unicode format message, so the implementation uses the supported ANSI message for the ASCII HH:mm format.
+
+The user stopped desktop control before the remaining checks. Minimum-window resizing, full editing through the final UI, a minimized reminder, sleep/resume, and the updated large-data memory workload were not fully verified. The original memory measurements below apply to the earlier executable only, not this scheduling build. All synthetic tasks remain under ignored `build/`; no database is packaged.
+
+The independent finish review returned **ship within the normal-window screenshot and code scope**, with no material findings. It did not independently rerun the tests or certify the remaining environments. The packaged executable matches the build that passed all 88 checks (SHA-256 `5D7E3A8E3BF8FC6949F29F33CAA24327157185B77EC8349ED4431A324B13622B`).
+
+## Native UI
+
+Verified through the running app: capture with Enter, selection, Ctrl+S important toggling, F2 inline editing, Arabic/emoji task editing, completion with Space, deletion, and Ctrl+Z restoration. The OS accessibility tree exposes the native inputs/buttons, task titles, and completed/important state.
+
+With 10,001 tasks, verified that the bounded native list exposes working Previous/Next controls and advances from page 1 to page 2 to page 3, including Ctrl+Right navigation. Normal and maximized layouts were visually inspected. Empty and populated states were inspected. Static label backgrounds were corrected and rechecked.
+
+Search/filter correctness is covered by the repository checks. Exhaustive screen-reader testing, minimum-window layout verification, Windows 11, alternate toolchains, multiple monitors, high DPI, and high-contrast mode remain additional environment checks; their implementation is not a claim of completed verification.
+
+## Memory
+
+Acceptance: **total process working set at or below 50,000,000 bytes**, including the operating system's lifetime peak. No working-set trimming was used. The app creates no helper processes.
+
+The previously measured executable SHA-256 (before scheduling was added):
+
+```text
+0DBC4136F5D60984386647DABB0841FDB105AD7F693C21CFA13A8D5E256C7D37
+```
+
+Dataset: **10,001 tasks**, including 10,000 marked synthetic benchmark tasks, varied completion/important flags, Arabic/emoji, and literal wildcard characters. Input data and measurement output remain under ignored `build/`; the release ZIP contains no database.
+
+| Measurement | Result |
+| --- | ---: |
+| Duration | 180.17 seconds |
+| Samples | 685 |
+| Initial working set | 16,576,512 bytes |
+| Maximum sampled working set | 18,870,272 bytes |
+| OS lifetime peak during measured session | 18,935,808 bytes |
+| Maximum sampled private committed memory | 5,476,352 bytes |
+| Final observed lifetime peak after additional UI/maximize checks | **19,574,784 bytes (19.57 MB)** |
+| Limit | 50,000,000 bytes |
+| Result | **PASS on this workload and environment** |
+
+The 180-second session included native accessibility inspection and task-page navigation. Additional UI/maximize checks followed the timed session; the final lifetime peak above includes them. A separate five-second idle observation recorded zero additional CPU seconds. The stress session's CPU use includes automated accessibility inspection and is not an idle CPU measurement.
+
+An earlier implementation exposed all 10,001 rows to the native owner-data list. Accessibility enumeration pushed its lifetime peak to 56,492,032 bytes. That failed design was replaced with a 128-row native page, bounded eager reads, and no database queries during paint/accessibility callbacks. The table reports the corrected build.
+
+This is measured evidence, not a guarantee for every Windows version, display scale, workload, or future feature. Repeat the supplied process-level measurement after adding features or changing the toolchain. The test is three minutes, not a long-duration soak test.
+
+## Data and packaging
+
+The earlier benchmark database's `PRAGMA integrity_check` returned `ok`; its schema version remained 1 and it retained 10,001 tasks. The original HTML prototype remains unchanged. The scheduling release packages the compiled executable that passed the 88 core checks, without a database; the previous executable's memory measurements must not be attributed to it.
+
+## USB portable release
+
+Verified on 5 December 2026 with `.\build.ps1 -Test -Package` and `python tools/verify-portable.py`. All 88 core checks passed. The portable ZIP contains exactly `Daylight.exe`, `README.txt`, and the empty `daylight.portable` marker; its executable matches the freshly compiled build. The regular ZIP still contains only the executable and README. Neither archive includes a database.
+
+The packaged executable started from a folder containing spaces and Arabic characters, with an unrelated working directory. It created an empty schema-version-2 database in its own `data/` folder and shut down normally. After inserting a synthetic Unicode task with an important flag, task time, and reminder offset, the entire folder was copied to another location and the original removed. Relaunching retained every task field, and `PRAGMA integrity_check` returned `ok`. No files were created in the unrelated working directory. The disposable test folders were removed after verification.
+
+Relocation was checked between folders on this computer. Physical USB media, drive-letter changes, and another Windows computer were not available for this check. The existing runtime resolves portable data relative to its executable, without a stored drive letter; this change only adds packaging and instructions and does not change application code.
