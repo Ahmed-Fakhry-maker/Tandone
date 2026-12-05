@@ -66,16 +66,19 @@ CalendarResult reconcileCalendarEvent(const CalendarWork& w,std::int64_t now,con
             if(r.status!=404&&r.status!=410)checkResponse(r);
             return {Kind::Removed,{},L"Not published",0};
         }
+        std::string insertBody,patchBody;
+        try {insertBody=calendarEventJson(w,true);patchBody=calendarEventJson(w,false);}
+        catch(...) {throw Failure(Kind::Attention,"Task text could not be encoded for Google Calendar. Edit its title and retry.");}
         GoogleHttpResponse r;
         if(!w.remoteKnown) {
-            r=request(L"POST",collection,calendarEventJson(w,true),{});
+            r=request(L"POST",collection,insertBody,{});
             if(r.status==409) {
                 auto owned=getOwned();
-                r=request(L"PATCH",eventPath,calendarEventJson(w,false),etagOf(owned));
+                r=request(L"PATCH",eventPath,patchBody,etagOf(owned));
             }
-        } else r=request(L"PATCH",eventPath,calendarEventJson(w,false),w.etag);
+        } else r=request(L"PATCH",eventPath,patchBody,w.etag);
         if(r.status==412) {
-            auto owned=getOwned();r=request(L"PATCH",eventPath,calendarEventJson(w,false),etagOf(owned));
+            auto owned=getOwned();r=request(L"PATCH",eventPath,patchBody,etagOf(owned));
         }
         if(r.status==404||r.status==410) {
             if(!w.remoteKnown)throw Failure(Kind::Attention,"The Tandone calendar is unavailable. Restore it in Google Calendar, then retry.");
@@ -135,6 +138,12 @@ GoogleCalendarGateway::GoogleCalendarGateway():impl_(new Impl){}
 GoogleCalendarGateway::~GoogleCalendarGateway()=default;
 void GoogleCalendarGateway::cancel(){impl_->http.cancel();}
 void GoogleCalendarGateway::reset(){impl_->http.reset();}
+bool GoogleCalendarGateway::hasCredentials(const CalendarConfig& c,const CalendarConnection& connection) {
+    if(c.clientId.empty()||connection.subject.empty())return false;
+    auto token=readGoogleToken(googleCredentialTarget(c.databaseId,c.clientId,connection.subject));bool present=!token.empty();
+    if(present)secureErase(&token[0],token.size());
+    return present;
+}
 CalendarConnection GoogleCalendarGateway::authorize(const CalendarConfig& c,const CalendarConnection& existing) {
     if(c.clientId.empty())throw std::runtime_error("Load a Google Desktop OAuth client JSON file first.");
     impl_->clear();std::string verifier=base64Url(secureRandom(32)),state=base64Url(secureRandom(32)),redirect;

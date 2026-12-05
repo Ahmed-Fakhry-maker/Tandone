@@ -1,4 +1,4 @@
-TANDONE 1.0
+TANDONE 1.1
 A little less to do.
 
 Open Tandone.exe to start. Requires Windows 10 version 1607 or later, or Windows 11.
@@ -14,8 +14,8 @@ a reminder: at task time, 5/15/30 minutes, 1 hour, or 1 day before. Save with
 Add task or Save. Edit any task to change these settings. Uncheck its date to
 remove the schedule, or select No reminder to keep the time without an alert.
 
-Keep Tandone open to receive reminders (minimized is fine). There are no
-reminders after exit. Missed reminders appear on the next launch, one at a time.
+Keep Tandone open to receive local reminders (minimized is fine). Local
+reminders stop after exit. Missed ones appear on the next launch, one at a time.
 Dismiss with OK; the task stays unfinished. Completed and deleted tasks do not
 notify. Delivered reminders do not repeat unless the schedule changes.
 Times use the Windows local time zone. Dates skipped by clock changes are
@@ -23,6 +23,26 @@ rejected. A reminder already in the past appears shortly after saving.
 
 Search works within the current view. Important shows unfinished starred tasks;
 Completed shows finished tasks. Large lists use pages of 128 tasks.
+
+OPTIONAL GOOGLE CALENDAR
+Open Google Calendar in the sidebar. Enable Google Calendar API in your Google
+Cloud project, configure OAuth consent/test users, create a Desktop app OAuth
+client, and download its JSON file. Load client file in Tandone, Connect Google
+in your browser, then enable automatic publishing. Local tasks need no account.
+
+A separate Tandone calendar receives scheduled tasks with future reminders.
+The event starts at task time and alerts using your reminder lead time.
+Edits update the event; completing/deleting a task or disabling its schedule or
+reminder removes it. Undo/reopen reconciles the final task state. Calendar edits
+are not imported. Keep Tandone running and online to send pending changes.
+Already-published Calendar alerts can arrive after Tandone closes, depending
+on Google Calendar/device notification settings. Local reminders stay enabled.
+
+Tokens are saved in Windows Credential Manager, outside the task database.
+Moving to another computer/Windows account requires sign-in again. Disconnect
+removes local sign-in and attempts revocation; published events remain.
+Use Sync now to retry errors or explicitly republish a remotely deleted event.
+Google Desktop OAuth setup: https://developers.google.com/identity/protocols/oauth2/native-app
 
 STOPWATCH
 Open Stopwatch in the sidebar or press Ctrl+Shift+T. Start, pause, resume,

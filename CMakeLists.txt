@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Tandone VERSION 1.0.0 LANGUAGES CXX RC)
+project(Tandone VERSION 1.1.0 LANGUAGES CXX RC)
 if(NOT WIN32)
     message(FATAL_ERROR "Tandone currently targets Windows 10/11.")
 endif()

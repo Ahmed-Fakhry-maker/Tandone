@@ -1,5 +1,4 @@
 #include "calendar_sync_service.h"
-#include "../platform/google_credentials.h"
 #include "../platform/task_time.h"
 
 namespace dayapp {
@@ -14,6 +13,8 @@ struct CalendarSyncService::Impl {
     CRITICAL_SECTION lock;
     Job job;Completion completion;
     bool busy=false,connecting=false,signedIn=false,disconnectPending=false,cancelPending=false;
+    DWORD changedAt=0;
+    bool recentChange=false;
     std::wstring message;
     explicit Impl(CalendarSyncRepository& r,std::unique_ptr<CalendarGateway> g):repository(r),gateway(std::move(g)) {InitializeCriticalSection(&lock);}
     ~Impl() {
@@ -67,10 +68,16 @@ struct CalendarSyncService::Impl {
         EnterCriticalSection(&lock);job=std::move(next);LeaveCriticalSection(&lock);SetEvent(wake);
     }
     void schedule(bool debounce=false) {
+        if(debounce){changedAt=GetTickCount();recentChange=true;}
         KillTimer(owner,CalendarSyncService::timerId);
         if(!owner||busy||!signedIn)return;
         auto next=repository.nextCalendarAttempt();if(!next)return;
-        auto delay=debounce?750LL:std::max<std::int64_t>(50,std::min<std::int64_t>(86400000,(next-currentTime())*1000));
+        auto delay=std::max<std::int64_t>(50,std::min<std::int64_t>(86400000,(next-currentTime())*1000));
+        if(recentChange) {
+            DWORD elapsed=GetTickCount()-changedAt;
+            if(elapsed<750)delay=std::max<std::int64_t>(delay,750-elapsed);
+            else recentChange=false;
+        }
         SetTimer(owner,CalendarSyncService::timerId,static_cast<UINT>(delay),nullptr);
     }
 };
@@ -78,10 +85,8 @@ CalendarSyncService::CalendarSyncService(CalendarSyncRepository& r,std::unique_p
 CalendarSyncService::~CalendarSyncService()=default;
 void CalendarSyncService::attach(HWND owner) {
     impl_->owner=owner;auto c=impl_->repository.calendarConnection();auto config=impl_->repository.calendarConfig();
-    try {if(!c.subject.empty()&&!config.clientId.empty()) {
-        auto token=readGoogleToken(googleCredentialTarget(config.databaseId,config.clientId,c.subject));impl_->signedIn=!token.empty();
-        if(!token.empty())secureErase(&token[0],token.size());
-    }} catch(const std::exception&) {impl_->signedIn=false;impl_->message=L"Google sign-in could not be read. Reconnect to continue; local tasks are available.";}
+    try {impl_->signedIn=impl_->gateway->hasCredentials(config,c);}
+    catch(const std::exception&) {impl_->signedIn=false;impl_->message=L"Google sign-in could not be read. Reconnect to continue; local tasks are available.";}
     impl_->schedule();
 }
 void CalendarSyncService::changed(){impl_->schedule(true);}
@@ -147,6 +152,14 @@ std::wstring CalendarSyncService::summary() {
     else if(!impl_->signedIn)text+=L"Not connected on this Windows account.";
     else if(c.blocked)text+=L"Reconnect required. "+c.error;
     else text+=c.enabled?L"Publishing enabled. Pending tasks: "+number(impl_->repository.calendarPendingCount()):L"Connected. Publishing is paused.\r\nTasks with future reminders ready to publish: "+number(impl_->repository.calendarEligibleCount(currentTime()));
+    if(c.enabled&&!c.blocked&&impl_->signedIn&&!impl_->busy) {
+        auto next=impl_->repository.nextCalendarAttempt();
+        if(next>currentTime()+1)text+=L"\r\nNext connection attempt: "+formattedTaskTime(next);
+    }
+    if(impl_->signedIn&&!impl_->busy) {
+        auto attention=impl_->repository.calendarAttentionSummary();
+        if(!attention.empty())text+=L"\r\n\r\n"+attention;
+    }
     if(!impl_->message.empty())text+=L"\r\n\r\n"+impl_->message;
     return text;
 }

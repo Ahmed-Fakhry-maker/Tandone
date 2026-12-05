@@ -79,11 +79,8 @@ struct CalendarWindow::Impl {
         case Load: {
             wchar_t path[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFilter=L"Google OAuth client (*.json)\0*.json\0All files\0*.*\0";dialog.lpstrFile=path;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;dialog.lpstrTitle=L"Choose a Google Desktop OAuth client file";
             if(GetOpenFileNameW(&dialog)) {
-                auto json=parseCalendarJson(readClientFile(path));
-                if(!json.is<picojson::object>()||!json.get("installed").is<picojson::object>())throw std::runtime_error("Choose a Desktop app OAuth client file, rather than a Web app or service account file.");
-                const auto& installed=json.get("installed");auto id=jsonText(installed,"client_id");const std::string suffix=".apps.googleusercontent.com";
-                if(id.size()<=suffix.size()||id.compare(id.size()-suffix.size(),suffix.size(),suffix)!=0)throw std::runtime_error("The file does not contain a valid Google Desktop client ID.");
-                service.repository().setCalendarClient(fromUtf8(id),fromUtf8(jsonText(installed,"client_secret")));
+                auto client=googleDesktopClient(readClientFile(path));
+                service.repository().setCalendarClient(client.first,client.second);
             } break;}
         case Connect:service.connect();break;
         case Enabled:service.setEnabled(SendMessageW(enabled,BM_GETCHECK,0,0)==BST_CHECKED);break;

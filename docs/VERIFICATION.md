@@ -2,6 +2,16 @@
 
 Verified on 5 December 2026, Africa/Cairo, on Windows 10 22H2 (build 19045), with a release x86 build produced by MinGW GCC 6.3.0.
 
+## Google Calendar integration
+
+The Calendar implementation builds with the release compiler. **105 core checks and 111 Calendar checks passed (216 total)**, covering real Windows SQLite migration/rollback, bounded seeding, coalesced same-second edits, stale responses, event-generation replacement after delete/Undo, restart/backoff, connection-wide cooldown, account isolation, event payloads/Unicode, PKCE, callback/client-file validation, fake HTTP conflicts/errors, real worker/message completion, sign-in cancellation, shutdown and deleted-task cleanup error visibility. The release build log is under `build/calendar-build.log`. Final portable checks passed with schema version 3, notices, clean packaging, relocation, Unicode paths and data integrity.
+
+Observed the Calendar sidebar entry, native settings, accessible control names, disabled pre-connection actions, and opening/cancelling the Desktop client file picker in an isolated test app. File import parsing is covered by deterministic tests; live OAuth and device notification delivery have not been exercised without a Desktop client and interactive account consent. High DPI, high contrast and exhaustive assistive-technology behavior remain additional environment checks.
+
+A development-only 10,000-task fixture exercised the real UI, durable queue, worker, retry persistence and Windows HTTPS transport. A public unauthenticated UserInfo probe returned the expected HTTP 401; **no task content, account token, or event mutation was sent**. The initial scan reached all 10,000 rows. Over **180.35 seconds / 680 samples**, lifetime peak working set was **24,612,864 bytes**, max sampled working set **24,272,896 bytes**, and max private committed memory **9,224,192 bytes**, below 50,000,000 bytes. No working-set trimming was used. See `build/calendar-memory-report.json`; fixture executable SHA-256: `B7BABA5B72A38444BEFDA64FF43AB3B3C6D30ECD85DB099F9FD0E722057D8180`.
+
+This fixture was a checkpoint before the final connection-wide cooldown, and is not the release executable or a live Google event workflow. The final cooldown prevents one transient failure from probing every queued task. The retained fixture source limits the public TLS probe to one request per run. Build it with `tools/build-calendar-memory-fixture.ps1` in a fresh fixture data folder; the script refuses to overwrite an existing fixture database. UI screenshot capture for the large fixture timed out, so no interactive large-list claim is made for this pass. The memory result supports the exercised components; live authorized sync and the full interactive reference workload remain separate checks.
+
 ## Theme consistency
 
 The shared theme was checked in an isolated portable database with empty and populated task views, selected/editing states, reminder choices, context menus, About, reminder delivery and dismissal, and the stopwatch window. The navy/ivory/coral/mint identity now comes from `presentation/theme.h`; native messages and confirmations share `presentation/message_dialog.cpp`. Date/time editing and the calendar popup retain Windows rendering. Test data remains under ignored `build/`.

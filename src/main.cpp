@@ -1,5 +1,6 @@
 #include "platform/windows_util.h"
 #include "infrastructure/sqlite_repository.h"
+#include "infrastructure/google_calendar_gateway.h"
 #include "presentation/window.h"
 #include "presentation/message_dialog.h"
 #include <shellapi.h>
@@ -67,7 +68,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int showCommand) {
         if(GetLastError()==ERROR_ALREADY_EXISTS){dayapp::ui::showMessage(nullptr,L"Tandone is already open",L"Your tasks are already open",L"Tandone is already open for this data folder. Switch to the existing window.");}
         else {
             dayapp::SqliteRepository repository(directory+L"\\tasks.db");
-            dayapp::MainWindow application(repository,repository,directory);
+            dayapp::MainWindow application(repository,repository,directory,std::unique_ptr<dayapp::CalendarGateway>(new dayapp::GoogleCalendarGateway));
             HWND window=application.create(instance,showCommand);
             MSG message{};BOOL next;
             while((next=GetMessageW(&message,nullptr,0,0))>0){

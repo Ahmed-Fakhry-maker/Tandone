@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $appProcess = Get-Process -Id $ProcessId
 if ($appProcess.ProcessName -ne 'Tandone') { throw 'Select a running Tandone process.' }
+$measuredExecutable = $appProcess.Path
 $started = [DateTime]::UtcNow
 $maxWorkingSet = 0L
 $maxPrivateBytes = 0L
@@ -27,7 +28,8 @@ $appProcess.Refresh()
 $report = [ordered]@{
     measuredAtUtc = [DateTime]::UtcNow.ToString('o')
     processId = $ProcessId
-    executableSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../build/Tandone.exe') -Algorithm SHA256).Hash
+    executablePath = $measuredExecutable
+    executableSha256 = (Get-FileHash -LiteralPath $measuredExecutable -Algorithm SHA256).Hash
     durationSeconds = [Math]::Round(([DateTime]::UtcNow - $started).TotalSeconds, 2)
     samples = $samples
     firstWorkingSetBytes = $firstWorkingSet

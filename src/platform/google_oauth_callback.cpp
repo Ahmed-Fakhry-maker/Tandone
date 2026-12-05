@@ -21,6 +21,26 @@ std::string decode(const std::string& value) {
     return out;
 }
 }
+bool parseGoogleCallback(const std::string& request,const std::string& expectedState,std::string& code,bool& denied) {
+    code.clear();denied=false;
+    if(request.size()>8192||expectedState.empty())return false;
+    try {
+        auto end=request.find(" HTTP/1.");
+        if(request.compare(0,4,"GET ")!=0||end==std::string::npos||request.find("\r\n\r\n")==std::string::npos)return false;
+        std::string path=request.substr(4,end-4);
+        if(path.compare(0,16,"/oauth/callback?")!=0)return false;
+        std::map<std::string,std::string> parameters;std::size_t pos=16;
+        while(pos<=path.size()) {
+            auto next=path.find('&',pos);std::string pair=path.substr(pos,next==std::string::npos?std::string::npos:next-pos);auto eq=pair.find('=');
+            if(eq!=std::string::npos&&!parameters.emplace(decode(pair.substr(0,eq)),decode(pair.substr(eq+1))).second)return false;
+            if(next==std::string::npos)break;
+            pos=next+1;
+        }
+        if(parameters["state"]!=expectedState)return false;
+        denied=parameters.count("error")!=0;code=parameters["code"];
+        return denied||(!code.empty()&&code.size()<=4096&&code.find('\0')==std::string::npos);
+    } catch(...) {code.clear();denied=false;return false;}
+}
 std::string googleAuthorizationCode(GoogleHttp& http,const std::wstring& clientId,const std::string& challenge,const std::string& state,std::string& redirectUri) {
     struct Winsock {bool ready=false;~Winsock(){if(ready)WSACleanup();}} runtime;
     WSADATA ws{};if(WSAStartup(MAKEWORD(2,2),&ws))throw std::runtime_error("Could not start the sign-in callback.");runtime.ready=true;
@@ -43,27 +63,10 @@ std::string googleAuthorizationCode(GoogleHttp& http,const std::wstring& clientI
         DWORD deadline=500;setsockopt(client.value,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&deadline),sizeof(deadline));
         std::string request;char buffer[2048];DWORD receivedAt=GetTickCount();
         while(request.size()<8192&&request.find("\r\n\r\n")==std::string::npos&&static_cast<DWORD>(GetTickCount()-receivedAt)<2000&&!http.cancelled()) {
-            int n=recv(client.value,buffer,sizeof(buffer),0);if(n<=0)break;request.append(buffer,n);
+            int remaining=static_cast<int>(8192-request.size());
+            int n=recv(client.value,buffer,std::min<int>(sizeof(buffer),remaining),0);if(n<=0)break;request.append(buffer,n);
         }
-        bool valid=false,denied=false;std::string code;
-        try {
-            auto end=request.find(" HTTP/1.");
-            if(request.compare(0,4,"GET ")==0&&end!=std::string::npos&&request.find("\r\n\r\n")!=std::string::npos) {
-                std::string path=request.substr(4,end-4);
-                if(path.compare(0,16,"/oauth/callback?")==0) {
-                    std::map<std::string,std::string> parameters;std::size_t pos=16;
-                    while(pos<=path.size()) {
-                        auto next=path.find('&',pos);std::string pair=path.substr(pos,next==std::string::npos?std::string::npos:next-pos);auto eq=pair.find('=');
-                        if(eq!=std::string::npos&&!parameters.emplace(decode(pair.substr(0,eq)),decode(pair.substr(eq+1))).second)throw std::runtime_error("Duplicate callback parameter.");
-                        if(next==std::string::npos)break;
-                        pos=next+1;
-                    }
-                    valid=parameters["state"]==state;
-                    denied=parameters.count("error")!=0;code=parameters["code"];
-                    valid=valid&&(denied||(!code.empty()&&code.size()<=4096));
-                }
-            }
-        } catch(...) {valid=false;}
+        bool denied=false;std::string code;bool valid=parseGoogleCallback(request,state,code,denied);
         const char* response=valid?"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nYou can close this tab and return to Tandone.":"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nInvalid sign-in callback.";
         send(client.value,response,static_cast<int>(std::strlen(response)),0);
         if(valid){if(denied)throw std::runtime_error("Google sign-in was declined. Your tasks remain on this device.");return code;}

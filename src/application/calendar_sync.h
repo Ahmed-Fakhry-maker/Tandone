@@ -59,5 +59,6 @@ public:
     virtual std::wstring calendarTaskStatus(TaskId id) = 0;
     virtual int calendarPendingCount() = 0;
     virtual int calendarEligibleCount(std::int64_t now) = 0;
+    virtual std::wstring calendarAttentionSummary() = 0;
 };
 }

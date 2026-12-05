@@ -39,5 +39,6 @@ public:
     std::wstring calendarTaskStatus(TaskId id) override;
     int calendarPendingCount() override;
     int calendarEligibleCount(std::int64_t now) override;
+    std::wstring calendarAttentionSummary() override;
 };
 }

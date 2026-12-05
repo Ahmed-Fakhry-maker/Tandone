@@ -48,6 +48,19 @@ CalendarWork example() {
     w.task.id=42;w.task.title=L"Review \"notes\" \\ \u0645\u0647\u0627\u0645 \U0001F331";w.task.dueAt=due;w.task.reminderMinutes=15;w.taskExists=true;w.revision=1;return w;
 }
 void mappingAndHttp() {
+    std::string code;bool denied=false;
+    expect(parseGoogleCallback("GET /oauth/callback?state=expected&code=a%2Bb HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n","expected",code,denied)&&code=="a+b"&&!denied,"Callback accepts matching state and decodes authorization code");
+    expect(!parseGoogleCallback("GET /oauth/callback?state=wrong&code=abc HTTP/1.1\r\n\r\n","expected",code,denied),"Callback rejects mismatched state");
+    expect(!parseGoogleCallback("GET /oauth/callback?state=expected&state=expected&code=abc HTTP/1.1\r\n\r\n","expected",code,denied),"Callback rejects duplicate parameters");
+    expect(!parseGoogleCallback("GET /other?state=expected&code=abc HTTP/1.1\r\n\r\n","expected",code,denied),"Callback rejects other paths");
+    expect(!parseGoogleCallback("POST /oauth/callback?state=expected&code=abc HTTP/1.1\r\n\r\n","expected",code,denied),"Callback requires GET");
+    expect(!parseGoogleCallback("GET /oauth/callback?state=expected&code=%ZZ HTTP/1.1\r\n\r\n","expected",code,denied),"Callback rejects bad percent encoding");
+    expect(!parseGoogleCallback("GET /oauth/callback?code=abc HTTP/1.1\r\n\r\n","expected",code,denied),"Callback requires state");
+    expect(parseGoogleCallback("GET /oauth/callback?state=expected&error=access_denied HTTP/1.1\r\n\r\n","expected",code,denied)&&denied,"Callback handles declined consent");
+    auto desktop=googleDesktopClient("{\"installed\":{\"client_id\":\"test.apps.googleusercontent.com\",\"client_secret\":\"public-config\"}}");
+    expect(desktop.first==L"test.apps.googleusercontent.com"&&desktop.second==L"public-config","Desktop client config is imported");
+    rejects([]{googleDesktopClient("{\"web\":{\"client_id\":\"test.apps.googleusercontent.com\"}}");},"Reject web client config");
+    rejects([]{googleDesktopClient("{\"installed\":{\"client_id\":\"bad-host.example\"}}");},"Reject malformed Google client ID");
     auto w=example();auto json=parseCalendarJson(calendarEventJson(w,true));
     expect(fromUtf8(jsonText(json,"summary"))==w.task.title,"Unicode, quotes and backslashes survive JSON serialization");
     expect(jsonText(json,"id")==toUtf8(w.eventId),"Insert supplies a stable event ID");
@@ -108,6 +121,7 @@ void persistence() {
         auto t=tasks.add(L"Before connection",due,15);id=t.id;
         expect(r.calendarTaskStatus(id).empty(),"Offline-only tasks do not allocate sync rows");
         setup(r);expect(r.seedCalendar(1)==false,"Existing-task scan is bounded");expect(r.seedCalendar(1),"Seed completes on next batch");
+        expect(r.calendarEligibleCount(now)==1,"Publishing opt-in counts eligible tasks");
         expect(r.calendarPendingCount()==1,"Connect queues an existing scheduled task");
         CalendarWork first;expect(r.nextCalendarWork(now,first),"Ready task is selected");eventId=first.eventId;
         expect(eventId.size()==32&&!first.remoteKnown,"Event ID is persisted before networking");
@@ -128,6 +142,9 @@ void persistence() {
         CalendarWork current;r.nextCalendarWork(now,current);
         expect(current.eventId==eventId&&!current.remoteKnown,"Old generation cannot alter replacement mapping");
         r.finishCalendarWork(current,{CalendarResult::Kind::Retry,{},L"Offline",120},now);
+        auto another=tasks.add(L"Do not hammer Google while offline",due,0);
+        expect(!r.nextCalendarWork(now+1,current),"Connection cooldown also holds back other queued tasks");
+        tasks.remove(another.id);
         expect(!r.nextCalendarWork(now+119,current)&&r.nextCalendarAttempt()>=now+120,"Retry deadline is persisted");
     }
     {
@@ -146,6 +163,9 @@ void persistence() {
         r.finishCalendarWork(current,{CalendarResult::Kind::Published,L"etag",L"",0},now+120);
         tasks.remove(id);r.nextCalendarWork(now+120,current);
         expect(!current.taskExists&&!current.eventId.empty(),"Delete retains mapping without storing another title");
+        r.finishCalendarWork(current,{CalendarResult::Kind::Attention,{},L"Cleanup denied",0},now+120);
+        expect(r.calendarAttentionSummary().find(L"Cleanup denied")!=std::wstring::npos,"Deleted-task cleanup errors remain visible in connection settings");
+        r.retryCalendar();r.nextCalendarWork(now+120,current);
         r.finishCalendarWork(current,{CalendarResult::Kind::Removed,{},L"",0},now+120);
         tasks.undo();r.nextCalendarWork(now+120,current);expect(current.taskExists&&current.task.id==id,"Delete Undo restores task identity and queues new event");
         r.finishCalendarWork(current,{CalendarResult::Kind::Published,L"etag",L"",0},now+120);
@@ -192,6 +212,22 @@ struct FakeGateway:CalendarGateway {
     void disconnect(const CalendarConfig&,const CalendarConnection&)override{}
     void cancel()override{cancelled=true;}
     void reset()override{cancelled=false;}
+    bool hasCredentials(const CalendarConfig&,const CalendarConnection& c)override{return !c.subject.empty();}
+};
+struct BlockingState {HANDLE entered=nullptr,release=nullptr;std::atomic<bool> cancelled{false};int cleanups=0;};
+struct BlockingGateway:CalendarGateway {
+    BlockingState& state;
+    explicit BlockingGateway(BlockingState& s):state(s){}
+    CalendarConnection authorize(const CalendarConfig&,const CalendarConnection&)override {
+        SetEvent(state.entered);WaitForSingleObject(state.release,5000);
+        if(state.cancelled.load())throw std::runtime_error("Sign-in cancelled");
+        return connection();
+    }
+    CalendarResult synchronize(const CalendarConfig&,const CalendarWork&,std::int64_t)override{return {};}
+    void disconnect(const CalendarConfig&,const CalendarConnection&)override{++state.cleanups;}
+    void cancel()override{state.cancelled.store(true);SetEvent(state.release);}
+    void reset()override{state.cancelled.store(false);ResetEvent(state.release);}
+    bool hasCredentials(const CalendarConfig&,const CalendarConnection&)override{return false;}
 };
 void awaitCompletion(CalendarSyncService& service,HWND window) {
     DWORD start=GetTickCount();
@@ -213,6 +249,23 @@ void worker() {
         service.setEnabled(true);service.tick();awaitCompletion(service,window);
         expect(fake->publications==1&&repository.calendarPendingCount()==0,"Worker publishes and acknowledges task");
         service.disconnect();awaitCompletion(service,window);expect(!service.signedIn()&&!repository.calendarConnection().enabled,"Disconnect disables future publishing");
+    }
+    {
+        BlockingState state;state.entered=CreateEventW(nullptr,TRUE,FALSE,nullptr);state.release=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+        if(!state.entered||!state.release)throw std::runtime_error("Cannot create cancellation test events");
+        {
+            CalendarSyncService service(repository,std::unique_ptr<CalendarGateway>(new BlockingGateway(state)));service.attach(window);
+            service.connect();expect(WaitForSingleObject(state.entered,1000)==WAIT_OBJECT_0,"Sign-in can wait independently of the UI thread");
+            service.cancelConnect();awaitCompletion(service,window);
+            expect(!service.signedIn()&&state.cancelled.load()&&state.cleanups==1,"Cancel before authorization completion cleans up partial setup");
+        }
+        ResetEvent(state.entered);DWORD start=GetTickCount();
+        {
+            CalendarSyncService service(repository,std::unique_ptr<CalendarGateway>(new BlockingGateway(state)));service.attach(window);service.connect();
+            expect(WaitForSingleObject(state.entered,1000)==WAIT_OBJECT_0,"Shutdown fixture starts a waiting authorization");
+        }
+        expect(static_cast<DWORD>(GetTickCount()-start)<1500,"Shutdown cancels and joins the waiting worker promptly");
+        CloseHandle(state.entered);CloseHandle(state.release);
     }
     DestroyWindow(window);
 }

@@ -307,6 +307,12 @@ bool SqliteRepository::seedCalendar(int limit) {
 bool SqliteRepository::nextCalendarWork(std::int64_t now,CalendarWork& work) {
     auto c=calendarConnection();
     if(!c.enabled || c.blocked) return false;
+    {
+        // A transient connection failure backs off the whole account. Trying
+        // every other queued task while offline would create a retry storm.
+        Statement cooldown(impl_->api,impl_->db,"SELECT max(retry_at) FROM calendar_sync WHERE subject=?1 AND revision>ack_revision AND paused=0");
+        cooldown.text(1,c.subject);cooldown.next();if(cooldown.integer(0)>now)return false;
+    }
     auto config=calendarConfig();
     for(int skipped=0;skipped<16;++skipped) {
         CalendarWork next; next.subject=c.subject;next.calendarId=c.calendarId;next.databaseId=config.databaseId;
@@ -355,6 +361,13 @@ void SqliteRepository::finishCalendarWork(const CalendarWork& w,const CalendarRe
 }
 std::int64_t SqliteRepository::nextCalendarAttempt() {
     auto c=calendarConnection();if(!c.enabled || c.blocked) return 0;
+    {
+        Statement cooldown(impl_->api,impl_->db,"SELECT max(retry_at) FROM calendar_sync WHERE subject=?1 AND revision>ack_revision AND paused=0");
+        cooldown.text(1,c.subject);cooldown.next();auto next=cooldown.integer(0);
+        FILETIME ft{};GetSystemTimeAsFileTime(&ft);ULARGE_INTEGER ticks{};ticks.LowPart=ft.dwLowDateTime;ticks.HighPart=ft.dwHighDateTime;
+        auto now=static_cast<std::int64_t>(ticks.QuadPart/10000000ULL)-11644473600LL;
+        if(next>now)return next;
+    }
     if(!c.seedComplete) return 1;
     Statement s(impl_->api,impl_->db,"SELECT min(max(1,retry_at)) FROM calendar_sync WHERE subject=?1 AND revision>ack_revision AND paused=0");s.text(1,c.subject);s.next();return s.integer(0);
 }
@@ -370,5 +383,10 @@ int SqliteRepository::calendarPendingCount() {
 int SqliteRepository::calendarEligibleCount(std::int64_t now) {
     Statement s(impl_->api,impl_->db,"SELECT count(*) FROM tasks WHERE completed=0 AND due_at>0 AND reminder_minutes>=0 AND due_at-reminder_minutes*60>?1");
     s.integer(1,now);s.next();return static_cast<int>(s.integer(0));
+}
+std::wstring SqliteRepository::calendarAttentionSummary() {
+    Statement s(impl_->api,impl_->db,"SELECT task_id,status FROM calendar_sync WHERE subject=(SELECT active_subject FROM calendar_metadata WHERE id=1) AND revision>ack_revision AND (paused=1 OR attempts>0) ORDER BY paused DESC,task_id LIMIT 1");
+    if(s.next()!=ROW)return {};
+    return L"Task #"+number(s.integer(0))+L": "+s.text(1);
 }
 }

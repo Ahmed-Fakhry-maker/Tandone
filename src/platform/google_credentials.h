@@ -9,7 +9,7 @@ inline void secureErase(void* data,std::size_t size) {
     while(size--)*bytes++=0;
 }
 inline std::string secureRandom(unsigned bytes) {
-    if(bytes>1024)throw std::invalid_argument("Random value too large.");
+    if(!bytes||bytes>1024)throw std::invalid_argument("Invalid random value size.");
     HCRYPTPROV provider=0;
     if(!CryptAcquireContextW(&provider,nullptr,nullptr,PROV_RSA_AES,CRYPT_VERIFYCONTEXT))throw std::runtime_error("Windows secure random generator is unavailable.");
     std::string value(bytes,'\0');BOOL ok=CryptGenRandom(provider,bytes,reinterpret_cast<BYTE*>(&value[0]));CryptReleaseContext(provider,0);

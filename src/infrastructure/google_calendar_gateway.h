@@ -18,8 +18,10 @@ public:
     void disconnect(const CalendarConfig&,const CalendarConnection&) override;
     void cancel() override;
     void reset() override;
+    bool hasCredentials(const CalendarConfig&,const CalendarConnection&) override;
 };
 // A callback is listened for only while the user explicitly connects.
 std::string googleAuthorizationCode(GoogleHttp& http,const std::wstring& clientId,
     const std::string& challenge,const std::string& state,std::string& redirectUri);
+bool parseGoogleCallback(const std::string& request,const std::string& expectedState,std::string& code,bool& denied);
 }

@@ -60,6 +60,13 @@ inline bool calendarOwnsEvent(const picojson::value& v,const CalendarWork& w) {
     const auto& p=v.get("extendedProperties").get("private");
     return jsonText(p,"tandoneDatabase")==toUtf8(w.databaseId) && jsonText(p,"tandoneTask")==toUtf8(number(w.task.id));
 }
+inline std::pair<std::wstring,std::wstring> googleDesktopClient(const std::string& text) {
+    auto json=parseCalendarJson(text);
+    if(!json.is<picojson::object>()||!json.get("installed").is<picojson::object>())throw std::runtime_error("Choose a Desktop app OAuth client file, rather than a Web app or service account file.");
+    const auto& installed=json.get("installed");auto id=jsonText(installed,"client_id");const std::string suffix=".apps.googleusercontent.com";
+    if(id.size()<=suffix.size()||id.size()>512||id.compare(id.size()-suffix.size(),suffix.size(),suffix)!=0)throw std::runtime_error("The file does not contain a valid Google Desktop client ID.");
+    return {fromUtf8(id),fromUtf8(jsonText(installed,"client_secret"))};
+}
 inline std::string urlEncode(const std::string& text) {
     const char hex[]="0123456789ABCDEF";std::string out;
     for(unsigned char c:text) {

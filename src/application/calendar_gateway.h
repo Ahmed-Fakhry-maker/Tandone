@@ -10,5 +10,6 @@ public:
     virtual void disconnect(const CalendarConfig&,const CalendarConnection&)=0;
     virtual void cancel()=0;
     virtual void reset()=0;
+    virtual bool hasCredentials(const CalendarConfig&,const CalendarConnection&)=0;
 };
 }

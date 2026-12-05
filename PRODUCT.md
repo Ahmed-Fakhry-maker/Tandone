@@ -9,9 +9,10 @@ A small, offline Windows task manager. The primary interaction is capturing a ta
 - Persistent local tasks, editing, completion, important tasks, literal search, filters, and one-step undo.
 - Optional task dates/times and per-task reminders at the task time or with a chosen lead time. Persist schedules and delivery state; suppress reminders for completed/deleted tasks and catch missed reminders on next launch.
 - Modular code so future features do not couple storage, business rules, and drawing.
-- No account, network requests, browser engine, or runtime installer.
+- Local tasks require no account or network. No embedded browser engine or runtime installer.
+- Optional one-way publishing to an app-created Google Calendar, using task times and reminder lead times. Explicit connection/publishing opt-in, durable offline retries, safe Undo/deletion reconciliation, and Windows-protected sign-in.
 - A ready-to-run USB portable ZIP that keeps tasks beside the executable and survives folder or drive-letter changes. Close the app before moving its folder or ejecting the drive.
 
 ## Scope
 
-Windows first. The original HTML prototype is retained as a historical reference. Reminders use a native dialog while the app is open, including minimized; no background service or reminders after exit. No cloud sync, telemetry, or startup registration. Future features must be measured against the memory budget.
+Windows first. The original HTML prototype is retained as a historical reference. Native reminders use a dialog while the app is open, including minimized. Optional Google Calendar reminders can alert independently once published; task changes require Tandone to run and synchronize. No background service, two-way cloud sync, telemetry, or startup registration. Feature additions retain the measured memory budget. See docs/GOOGLE_CALENDAR_INTEGRATION.md and docs/GOOGLE_CALENDAR_SETUP.md.

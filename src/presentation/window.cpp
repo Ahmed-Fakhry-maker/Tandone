@@ -1,7 +1,6 @@
 #include "window.h"
 #include "stopwatch_window.h"
 #include "calendar_window.h"
-#include "../infrastructure/google_calendar_gateway.h"
 #include "theme.h"
 #include "message_dialog.h"
 #include <uxtheme.h>
@@ -80,8 +79,8 @@ struct MainWindow::Impl {
     bool refreshing = false, failed = false, showingReminder = false;
     HWND hovered = nullptr;
     std::wstring status = L"All changes saved on this device.";
-    explicit Impl(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring directory)
-        : repository(repository), service(repository), calendarSync(calendarRepository,std::unique_ptr<CalendarGateway>(new GoogleCalendarGateway)), calendarWindow(calendarSync), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
+    explicit Impl(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring directory, std::unique_ptr<CalendarGateway> gateway)
+        : repository(repository), service(repository), calendarSync(calendarRepository,std::move(gateway)), calendarWindow(calendarSync), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
     ~Impl() {
         if (rowHeight) ImageList_Destroy(rowHeight);
         destroyFonts(); if (surfaceBrush) DeleteObject(surfaceBrush); if (canvasBrush) DeleteObject(canvasBrush);
@@ -284,7 +283,7 @@ struct MainWindow::Impl {
             calendarStatuses.clear();
             if(!calendarRepository.calendarConnection().subject.empty())
                 for(const auto& task:cache)calendarStatuses.push_back(calendarRepository.calendarTaskStatus(task.id));
-            calendarSync.changed();calendarWindow.update();
+            calendarWindow.update();
             armReminder();
         } catch (...) { refreshing=false; throw; }
     }
@@ -362,6 +361,7 @@ struct MainWindow::Impl {
             minutes=choice>=0&&choice<7?reminderOffsets[choice]:-1;
         }
         if (editingId) service.edit(editingId,value,dueAt,minutes); else service.add(value,dueAt,minutes);
+        calendarSync.changed();
         cancelEdit();
         if (!wasEditing) {
             query.filter=Filter::All; query.search.clear(); SetWindowTextW(search,L""); KillTimer(window,1);
@@ -393,15 +393,16 @@ struct MainWindow::Impl {
     void toggle(bool important) {
         TaskId id=selectedId(); if (!id) return;
         if (important) service.toggleStarred(id); else service.toggleCompleted(id);
+        if(!important)calendarSync.changed();
         refresh(); notice(L"All changes saved on this device.");
     }
     void deleteSelected() {
         TaskId id=selectedId(); if (!id) return;
-        service.remove(id); if (editingId==id) cancelEdit(); refresh(); notice(L"Task deleted. Undo is here if you need it.");
+        service.remove(id);calendarSync.changed(); if (editingId==id) cancelEdit(); refresh(); notice(L"Task deleted. Undo is here if you need it.");
     }
     void undoLast() {
         if (!service.canUndo()) return;
-        service.undo(); cancelEdit(); refresh(); notice(L"Last change undone. All changes saved.");
+        service.undo();calendarSync.changed(); cancelEdit(); refresh(); notice(L"Last change undone. All changes saved.");
     }
     void setFilter(Filter filter) {
         query.filter=filter; offset=0; cancelEdit(); refresh(false);
@@ -414,7 +415,7 @@ struct MainWindow::Impl {
         offset=next; cancelEdit(); refresh(false); ListView_EnsureVisible(list,0,FALSE); SetFocus(list);
     }
     void aboutDialog() {
-        std::wstring text=L"Tandone 1.0\nA little less to do.\n\n"
+        std::wstring text=L"Tandone 1.1\nA little less to do.\n\n"
             L"Ctrl+N  Add a task\nCtrl+F  Search\nF2  Edit the selected task\nSpace  Complete or reopen\nCtrl+S  Mark or unmark important\nDelete  Delete the selected task\nCtrl+Z  Undo the last task change (outside text fields)\nEscape  Cancel editing or clear search\n\n"
             L"Ctrl+Left / Ctrl+Right  Previous / next task page\nCtrl+Shift+T  Open stopwatch\n\n"
             L"Set an optional task date, time and reminder when adding or editing.\nReminders work while Tandone is open (including minimized).\nMissed reminders appear when you next open Tandone.\n\n"
@@ -471,9 +472,10 @@ struct MainWindow::Impl {
                 textRect.left+=px(21);
             }
             if(id==Remove&&!disabled) foreground=palette.danger;
-            if(id==OpenStopwatch) {
-                icon(item.hDC,Icon::Stopwatch,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
+            if(id==OpenStopwatch||id==OpenCalendar) {
+                icon(item.hDC,id==OpenStopwatch?Icon::Stopwatch:Icon::Calendar,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
                 textRect.left=px(46);
+                if(id==OpenCalendar&&width<870)text=L"Calendar";
                 label(item.hDC,text,textRect,normal,foreground);
             } else label(item.hDC,text,textRect,id==Add?bold:smallFont,foreground,DT_CENTER);
         }
@@ -504,9 +506,10 @@ struct MainWindow::Impl {
         std::wstring detail=task->dueAt ? (task->completed?L"Task time: ":task->dueAt<currentTime()?L"Overdue: ":L"Due: ")+formattedTaskTime(task->dueAt) :
             task->completed?L"Done. A little win for your day.":task->starred?L"Important  /  "+addedDate(*task):addedDate(*task);
         label(draw.nmcd.hdc,detail,meta,smallFont,secondary);
-        if(task->dueAt) {
-            meta.top+=px(18);meta.bottom+=px(18);std::wstring reminder=reminderDescription(*task);
-            if(static_cast<std::size_t>(index)<calendarStatuses.size()&&!calendarStatuses[index].empty())reminder+=L" | Calendar: "+calendarStatuses[index];
+        bool hasCalendarStatus=static_cast<std::size_t>(index)<calendarStatuses.size()&&!calendarStatuses[index].empty();
+        if(task->dueAt||hasCalendarStatus) {
+            meta.top+=px(18);meta.bottom+=px(18);std::wstring reminder=task->dueAt?reminderDescription(*task):L"";
+            if(hasCalendarStatus){if(!reminder.empty())reminder+=L" | ";reminder+=L"Calendar: "+calendarStatuses[index];}
             label(draw.nmcd.hdc,reminder,meta,smallFont,secondary);
         }
         icon(draw.nmcd.hdc,Icon::Star,static_cast<float>(r.right-px(41)),static_cast<float>(r.top+px(23)),static_cast<float>(px(18)),task->starred?(palette.highContrast?foreground:palette.important):secondary,task->starred);
@@ -693,7 +696,7 @@ struct MainWindow::Impl {
         case WM_TIMER:
             if(w==1){KillTimer(window,1);query.search=windowText(search);offset=0;refresh(false);}
             else if(w==2)checkReminder();
-            else if(w==CalendarSyncService::timerId){calendarSync.tick();calendarWindow.update();}
+            else if(w==CalendarSyncService::timerId){calendarSync.tick();calendarWindow.update();if(!calendarSync.busy())refresh();}
             return 0;
         case CalendarSyncService::completedMessage:calendarSync.completed();calendarWindow.update();refresh();return 0;
         case WM_TIMECHANGE:armReminder();calendarSync.changed();return 0;
@@ -736,7 +739,7 @@ struct MainWindow::Impl {
         }
     }
 };
-MainWindow::MainWindow(TaskRepository& repository,CalendarSyncRepository& calendarRepository,std::wstring directory):impl_(new Impl(repository,calendarRepository,std::move(directory))){}
+MainWindow::MainWindow(TaskRepository& repository,CalendarSyncRepository& calendarRepository,std::wstring directory,std::unique_ptr<CalendarGateway> gateway):impl_(new Impl(repository,calendarRepository,std::move(directory),std::move(gateway))){}
 MainWindow::~MainWindow()=default;
 HWND MainWindow::create(HINSTANCE instance,int showCommand) {
     WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Impl::procedure;wc.hInstance=instance;
