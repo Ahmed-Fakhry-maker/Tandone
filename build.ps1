@@ -25,16 +25,18 @@ try {
         New-Item -ItemType Directory -Force -Path 'dist/Tandone' | Out-Null
         Copy-Item -LiteralPath 'build/Tandone.exe' -Destination 'dist/Tandone/Tandone.exe' -Force
         Copy-Item -LiteralPath 'resources/QUICKSTART.txt' -Destination 'dist/Tandone/README.txt' -Force
+        Copy-Item -LiteralPath 'docs/GOOGLE_CALENDAR_SETUP.md' -Destination 'dist/Tandone/GOOGLE_CALENDAR_SETUP.txt' -Force
         Copy-Item -LiteralPath 'resources/THIRD_PARTY_NOTICES.txt' -Destination 'dist/Tandone/THIRD_PARTY_NOTICES.txt' -Force
-        Compress-Archive -LiteralPath 'dist/Tandone/Tandone.exe','dist/Tandone/README.txt','dist/Tandone/THIRD_PARTY_NOTICES.txt' -DestinationPath 'dist/Tandone-Windows.zip' -Force
+        Compress-Archive -LiteralPath 'dist/Tandone/Tandone.exe','dist/Tandone/README.txt','dist/Tandone/THIRD_PARTY_NOTICES.txt','dist/Tandone/GOOGLE_CALENDAR_SETUP.txt' -DestinationPath 'dist/Tandone-Windows.zip' -Force
         Write-Output ('Packaged: ' + (Join-Path $PSScriptRoot 'dist/Tandone-Windows.zip'))
         New-Item -ItemType Directory -Force -Path 'dist/Tandone-Portable' | Out-Null
         Copy-Item -LiteralPath 'build/Tandone.exe' -Destination 'dist/Tandone-Portable/Tandone.exe' -Force
         Copy-Item -LiteralPath 'resources/QUICKSTART.txt' -Destination 'dist/Tandone-Portable/README.txt' -Force
+        Copy-Item -LiteralPath 'docs/GOOGLE_CALENDAR_SETUP.md' -Destination 'dist/Tandone-Portable/GOOGLE_CALENDAR_SETUP.txt' -Force
         Copy-Item -LiteralPath 'resources/THIRD_PARTY_NOTICES.txt' -Destination 'dist/Tandone-Portable/THIRD_PARTY_NOTICES.txt' -Force
         [System.IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'dist/Tandone-Portable/tandone.portable'), [byte[]]@())
         # List release files explicitly: never include an existing data folder.
-        Compress-Archive -LiteralPath 'dist/Tandone-Portable/Tandone.exe','dist/Tandone-Portable/README.txt','dist/Tandone-Portable/THIRD_PARTY_NOTICES.txt','dist/Tandone-Portable/tandone.portable' -DestinationPath 'dist/Tandone-Portable-Windows.zip' -Force
+        Compress-Archive -LiteralPath 'dist/Tandone-Portable/Tandone.exe','dist/Tandone-Portable/README.txt','dist/Tandone-Portable/THIRD_PARTY_NOTICES.txt','dist/Tandone-Portable/GOOGLE_CALENDAR_SETUP.txt','dist/Tandone-Portable/tandone.portable' -DestinationPath 'dist/Tandone-Portable-Windows.zip' -Force
         Write-Output ('Packaged: ' + (Join-Path $PSScriptRoot 'dist/Tandone-Portable-Windows.zip'))
     }
 } finally { Pop-Location }

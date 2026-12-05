@@ -77,17 +77,20 @@ def main():
         raise RuntimeError("This smoke check requires Windows")
     archive = ROOT / "dist" / "Tandone-Portable-Windows.zip"
     with zipfile.ZipFile(archive) as release:
-        expected = {"Tandone.exe", "README.txt", "THIRD_PARTY_NOTICES.txt", "tandone.portable"}
+        expected = {"Tandone.exe", "README.txt", "THIRD_PARTY_NOTICES.txt", "GOOGLE_CALENDAR_SETUP.txt", "tandone.portable"}
         if set(release.namelist()) != expected or len(release.infolist()) != len(expected):
-            raise RuntimeError("Portable ZIP must contain only the four release files")
+            raise RuntimeError("Portable ZIP must contain only the five release files")
         if release.read("tandone.portable") != b"":
             raise RuntimeError("Portable marker must be empty")
         built_hash = hashlib.sha256((ROOT / "build" / "Tandone.exe").read_bytes()).digest()
         if hashlib.sha256(release.read("Tandone.exe")).digest() != built_hash:
             raise RuntimeError("Portable ZIP does not contain the current build")
         with zipfile.ZipFile(ROOT / "dist" / "Tandone-Windows.zip") as normal:
-            if set(normal.namelist()) != {"Tandone.exe", "README.txt", "THIRD_PARTY_NOTICES.txt"}:
-                raise RuntimeError("Regular ZIP must contain only executable, README and notices")
+            if set(normal.namelist()) != expected - {"tandone.portable"}:
+                raise RuntimeError("Regular ZIP must contain only executable, README, notices and setup guide")
+            guide = (ROOT / "docs" / "GOOGLE_CALENDAR_SETUP.md").read_bytes()
+            if normal.read("GOOGLE_CALENDAR_SETUP.txt") != guide or release.read("GOOGLE_CALENDAR_SETUP.txt") != guide:
+                raise RuntimeError("Both ZIPs must contain the current Google Calendar setup guide")
         with tempfile.TemporaryDirectory(prefix="portable-check-", dir=ROOT / "build") as temporary:
             base = Path(temporary)
             original = base / "USB folder \u0645\u0647\u0627\u0645"

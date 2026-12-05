@@ -99,11 +99,13 @@ Task databases upgrade automatically to schema version 3, preserving existing ta
 
 Open **Google Calendar** in the sidebar. Load a Google **Desktop app** OAuth client JSON file, connect in your browser, then enable automatic publishing. See the [setup guide](docs/GOOGLE_CALENDAR_SETUP.md).
 
+Both Windows ZIPs include the full guide as **GOOGLE_CALENDAR_SETUP.txt**, beside the executable. It covers the Cloud project, Calendar API, OAuth consent/scopes, Desktop client, connection, test task, notifications, troubleshooting, portable moves, and setup for other users.
+
 Tandone publishes to a dedicated Tandone calendar. A task due at 15:00 with a 15-minute reminder becomes a private/free 15:00 event with a 14:45 popup reminder. Edits update it; completion/deletion, removing the schedule, or disabling the reminder removes it. Undo/reopen reconciles the latest state. New exports with past reminders are skipped. Calendar edits are not imported.
 
 Task saves work offline. Pending changes persist and retry while the app is running. Already-published Calendar reminders can alert after exit, subject to your device's notification settings. Local reminders remain enabled too. Disconnect leaves Calendar events in place. Portable databases carry pending work, but a different Windows account/computer requires sign-in again. Tokens stay in Windows Credential Manager and are excluded from the database and release files.
 
-The [implemented architecture](docs/GOOGLE_CALENDAR_INTEGRATION.md) uses one lazy worker and three sync tables. Google sign-in, live event creation, and actual notification delivery require your OAuth configuration and account consent; they have not been live-verified in this development session.
+The [implemented architecture](docs/GOOGLE_CALENDAR_INTEGRATION.md) uses one lazy worker and three sync tables. Live validation on 5 December 2026 confirmed Google sign-in, task publication, and the event's five-minute reminder in Google Calendar. Actual timed notification delivery remains a device-specific check.
 
 ## Memory verification
 

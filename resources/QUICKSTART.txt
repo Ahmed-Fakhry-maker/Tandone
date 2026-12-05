@@ -25,6 +25,9 @@ Search works within the current view. Important shows unfinished starred tasks;
 Completed shows finished tasks. Large lists use pages of 128 tasks.
 
 OPTIONAL GOOGLE CALENDAR
+For complete OAuth setup, troubleshooting, notifications, and instructions for
+other users, open GOOGLE_CALENDAR_SETUP.txt beside Tandone.exe.
+
 Open Google Calendar in the sidebar. Enable Google Calendar API in your Google
 Cloud project, configure OAuth consent/test users, create a Desktop app OAuth
 client, and download its JSON file. Load client file in Tandone, Connect Google
