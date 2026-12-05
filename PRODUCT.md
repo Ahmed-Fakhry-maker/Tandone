@@ -1,4 +1,4 @@
-# Daylight
+# Tandone
 
 A small, offline Windows task manager. The primary interaction is capturing a task quickly, then finding and finishing it without distraction.
 

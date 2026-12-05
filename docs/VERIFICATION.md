@@ -2,6 +2,18 @@
 
 Verified on 5 December 2026, Africa/Cairo, on Windows 10 22H2 (build 19045), with a release x86 build produced by MinGW GCC 6.3.0.
 
+## Theme consistency
+
+The shared theme was checked in an isolated portable database with empty and populated task views, selected/editing states, reminder choices, context menus, About, reminder delivery and dismissal, and the stopwatch window. The navy/ivory/coral/mint identity now comes from `presentation/theme.h`; native messages and confirmations share `presentation/message_dialog.cpp`. Date/time editing and the calendar popup retain Windows rendering. Test data remains under ignored `build/`.
+
+At the task/stopwatch checkpoint, **1,104 core checks passed** and release packaging succeeded. The final theme presentation units (`window.cpp`, `message_dialog.cpp`, and `stopwatch_window.cpp`) compile independently with the release compiler and warning flags. A later full-build attempt encountered Windows SDK compatibility errors in the Calendar integration being developed concurrently; this theme pass does not certify that integration or its release packages. Compact-window resizing, high DPI, high contrast, and exhaustive assistive-technology behavior were not independently verified during this pass.
+
+## Stopwatch addition
+
+The stopwatch build passed all existing task/SQLite checks plus deterministic timing checks covering idle behavior, repeated start/pause, pause exclusion, resume, lap versus cumulative split durations, current-lap timing, multi-day elapsed time, centisecond formatting, hours above 99, reset, and the 1,000-lap capacity while elapsed timing continues. The native window, sidebar entry, live timing, keyboard lap recording, lap/split rows, statistics, and accessible control names were observed in an isolated portable session. The test window was receiving user input during inspection; the remaining controls were reviewed in source without interrupting that session. Sleep/resume, high DPI, high contrast, export-dialog interaction, and exhaustive keyboard flows were not separately exercised.
+
+A 12.22-second stopwatch-session memory sample measured **17,211,392 bytes lifetime peak working set**, under 50,000,000 bytes, and 0.109 CPU seconds. This is a small stopwatch workload, not a repeat of the 10,001-task benchmark below. The JSON report is retained under ignored `build/stopwatch-memory.json`. Both release executables match the tested build (SHA-256 `3096B1D99E5181FE9F863E098B89524CA537C27809B496DC5D7786EDB62440C3`). The regular and portable ZIPs were refreshed without including task data. The older results below describe their respective earlier builds.
+
 ## Core behavior
 
 **88 checks passed** against the real Windows SQLite component. Coverage includes title trimming/limits, Unicode whitespace, blank/control-character rejection, stable IDs, completion, important filtering, bounded pages, literal wildcard/SQL-like search, Arabic/emoji persistence, markup as plain text, aggregate counts, missing-task errors, undo of additions/edits/completion/deletion, failed-operation undo preservation, and closing/reopening a database without data loss. Scheduling checks cover optional date/time, every reminder offset, exact due boundaries, invalid edits, bounded independent reminder queries, completed/deleted task suppression, delivery acknowledgement and stale acknowledgement protection, schedule edits/clearing with undo, restart persistence and missed reminders. A real version 1 fixture preserves its IDs, flags, timestamps, and titles on migration to version 2; reopening is idempotent and newer unsupported versions are rejected. Local date conversion round-trips a 2045 task on the x86 build.

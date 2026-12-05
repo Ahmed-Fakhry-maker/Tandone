@@ -28,7 +28,7 @@ def run_app(folder, working_directory):
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = 0
     process = subprocess.Popen(
-        [str(folder / "Daylight.exe")], cwd=working_directory,
+        [str(folder / "Tandone.exe")], cwd=working_directory,
         startupinfo=startup,
     )
     try:
@@ -45,7 +45,7 @@ def run_app(folder, working_directory):
                 if owner.value == process.pid:
                     name = ctypes.create_unicode_buffer(256)
                     user32.GetClassNameW(handle, name, len(name))
-                    if name.value == "Daylight.MainWindow":
+                    if name.value == "Tandone.MainWindow":
                         windows.append(handle)
                 return True
 
@@ -55,7 +55,7 @@ def run_app(folder, working_directory):
                 # Wait for the transaction and main-window initialization.
                 try:
                     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-                        ready = db.execute("PRAGMA user_version").fetchone()[0] == 2
+                        ready = db.execute("PRAGMA user_version").fetchone()[0] == 3
                 except sqlite3.Error:
                     ready = False
                 if ready:
@@ -75,19 +75,19 @@ def run_app(folder, working_directory):
 def main():
     if os.name != "nt":
         raise RuntimeError("This smoke check requires Windows")
-    archive = ROOT / "dist" / "Daylight-Portable-Windows.zip"
+    archive = ROOT / "dist" / "Tandone-Portable-Windows.zip"
     with zipfile.ZipFile(archive) as release:
-        expected = {"Daylight.exe", "README.txt", "daylight.portable"}
+        expected = {"Tandone.exe", "README.txt", "THIRD_PARTY_NOTICES.txt", "tandone.portable"}
         if set(release.namelist()) != expected or len(release.infolist()) != len(expected):
-            raise RuntimeError("Portable ZIP must contain only the three release files")
-        if release.read("daylight.portable") != b"":
+            raise RuntimeError("Portable ZIP must contain only the four release files")
+        if release.read("tandone.portable") != b"":
             raise RuntimeError("Portable marker must be empty")
-        built_hash = hashlib.sha256((ROOT / "build" / "Daylight.exe").read_bytes()).digest()
-        if hashlib.sha256(release.read("Daylight.exe")).digest() != built_hash:
+        built_hash = hashlib.sha256((ROOT / "build" / "Tandone.exe").read_bytes()).digest()
+        if hashlib.sha256(release.read("Tandone.exe")).digest() != built_hash:
             raise RuntimeError("Portable ZIP does not contain the current build")
-        with zipfile.ZipFile(ROOT / "dist" / "Daylight-Windows.zip") as normal:
-            if set(normal.namelist()) != {"Daylight.exe", "README.txt"}:
-                raise RuntimeError("Regular ZIP must contain only executable and README")
+        with zipfile.ZipFile(ROOT / "dist" / "Tandone-Windows.zip") as normal:
+            if set(normal.namelist()) != {"Tandone.exe", "README.txt", "THIRD_PARTY_NOTICES.txt"}:
+                raise RuntimeError("Regular ZIP must contain only executable, README and notices")
         with tempfile.TemporaryDirectory(prefix="portable-check-", dir=ROOT / "build") as temporary:
             base = Path(temporary)
             original = base / "USB folder \u0645\u0647\u0627\u0645"
@@ -111,6 +111,9 @@ def main():
             # Remove the old location so startup cannot accidentally depend on it.
             shutil.rmtree(original)
             run_app(moved, unrelated)
+            # Existing USB folders keep working without renaming their marker.
+            (moved / 'tandone.portable').rename(moved / 'daylight.portable')
+            run_app(moved, unrelated)
             with closing(sqlite3.connect(moved / "data" / "tasks.db")) as db:
                 if db.execute("SELECT * FROM tasks").fetchall() != saved:
                     raise RuntimeError("Relocating the app changed or lost task data")
@@ -120,7 +123,8 @@ def main():
                 raise RuntimeError("App wrote to the unrelated working directory")
     print("PASS: clean release files, current binary, portable startup, Unicode path, "
           "unrelated working directory, task/schedule persistence after relocation, "
-          "database integrity, and executable-relative data storage.")
+          "legacy Daylight marker compatibility, database integrity, "
+          "and executable-relative data storage.")
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ def icon_image(size):
                     inside = dx*dx+dy*dy <= .19*.19
                     check = min(distance_to_segment(xx, yy, .27, .50, .44, .67),
                                 distance_to_segment(xx, yy, .44, .67, .75, .33)) < .033
-                    c = (255, 255, 255, 255) if check and inside else (23, 107, 85, 255) if inside else (0, 0, 0, 0)
+                    c = (255, 255, 255, 255) if check and inside else (184, 74, 56, 255) if inside else (0, 0, 0, 0)
                     for i in range(4):
                         channels[i] += c[i]
             red, green, blue, alpha = (round(c/(samples*samples)) for c in channels)

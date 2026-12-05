@@ -7,27 +7,34 @@ try {
     & windres -I resources resources/app.rc -O coff -o build/resources.o
     if ($LASTEXITCODE -ne 0) { throw 'Resource compilation failed.' }
     $common = @('-std=c++14', '-O2', '-s', '-Wall', '-Wextra', '-Wpedantic', '-DUNICODE', '-D_UNICODE', '-DNOMINMAX', '-D_WIN32_WINNT=0x0601', '-D_WIN32_IE=0x0600', '-static', '-static-libgcc', '-static-libstdc++')
-    & g++ @common -mwindows src/main.cpp src/infrastructure/sqlite_repository.cpp src/presentation/window.cpp build/resources.o -o build/Daylight.exe -lcomctl32 -lgdiplus -lgdi32 -luser32 -lshell32 -lole32 -luuid
+    $calendarSources = @('src/application/calendar_sync_service.cpp', 'src/infrastructure/google_calendar_gateway.cpp', 'src/platform/google_http.cpp', 'src/platform/google_oauth_callback.cpp')
+    & g++ @common -mwindows src/main.cpp src/infrastructure/sqlite_repository.cpp src/presentation/window.cpp src/presentation/message_dialog.cpp src/presentation/stopwatch_window.cpp src/presentation/calendar_window.cpp @calendarSources build/resources.o -o build/Tandone.exe -lcomctl32 -lcomdlg32 -lgdiplus -lgdi32 -luser32 -lshell32 -lole32 -luuid -luxtheme -ladvapi32 -lws2_32
     if ($LASTEXITCODE -ne 0) { throw 'Application compilation failed.' }
-    Write-Output ('Built: ' + (Join-Path $PSScriptRoot 'build/Daylight.exe'))
+    Write-Output ('Built: ' + (Join-Path $PSScriptRoot 'build/Tandone.exe'))
     if ($Test) {
         & g++ @common tests/core_tests.cpp src/infrastructure/sqlite_repository.cpp -o build/core_tests.exe -lshell32
         if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
         & ./build/core_tests.exe
         if ($LASTEXITCODE -ne 0) { throw 'Core tests failed.' }
+        & g++ @common tests/calendar_tests.cpp src/infrastructure/sqlite_repository.cpp @calendarSources -o build/calendar_tests.exe -lshell32 -ladvapi32 -lws2_32
+        if ($LASTEXITCODE -ne 0) { throw 'Calendar test compilation failed.' }
+        & ./build/calendar_tests.exe
+        if ($LASTEXITCODE -ne 0) { throw 'Calendar tests failed.' }
     }
     if ($Package) {
-        New-Item -ItemType Directory -Force -Path 'dist/Daylight' | Out-Null
-        Copy-Item -LiteralPath 'build/Daylight.exe' -Destination 'dist/Daylight/Daylight.exe' -Force
-        Copy-Item -LiteralPath 'resources/QUICKSTART.txt' -Destination 'dist/Daylight/README.txt' -Force
-        Compress-Archive -LiteralPath 'dist/Daylight/Daylight.exe','dist/Daylight/README.txt' -DestinationPath 'dist/Daylight-Windows.zip' -Force
-        Write-Output ('Packaged: ' + (Join-Path $PSScriptRoot 'dist/Daylight-Windows.zip'))
-        New-Item -ItemType Directory -Force -Path 'dist/Daylight-Portable' | Out-Null
-        Copy-Item -LiteralPath 'build/Daylight.exe' -Destination 'dist/Daylight-Portable/Daylight.exe' -Force
-        Copy-Item -LiteralPath 'resources/QUICKSTART.txt' -Destination 'dist/Daylight-Portable/README.txt' -Force
-        [System.IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'dist/Daylight-Portable/daylight.portable'), [byte[]]@())
+        New-Item -ItemType Directory -Force -Path 'dist/Tandone' | Out-Null
+        Copy-Item -LiteralPath 'build/Tandone.exe' -Destination 'dist/Tandone/Tandone.exe' -Force
+        Copy-Item -LiteralPath 'resources/QUICKSTART.txt' -Destination 'dist/Tandone/README.txt' -Force
+        Copy-Item -LiteralPath 'resources/THIRD_PARTY_NOTICES.txt' -Destination 'dist/Tandone/THIRD_PARTY_NOTICES.txt' -Force
+        Compress-Archive -LiteralPath 'dist/Tandone/Tandone.exe','dist/Tandone/README.txt','dist/Tandone/THIRD_PARTY_NOTICES.txt' -DestinationPath 'dist/Tandone-Windows.zip' -Force
+        Write-Output ('Packaged: ' + (Join-Path $PSScriptRoot 'dist/Tandone-Windows.zip'))
+        New-Item -ItemType Directory -Force -Path 'dist/Tandone-Portable' | Out-Null
+        Copy-Item -LiteralPath 'build/Tandone.exe' -Destination 'dist/Tandone-Portable/Tandone.exe' -Force
+        Copy-Item -LiteralPath 'resources/QUICKSTART.txt' -Destination 'dist/Tandone-Portable/README.txt' -Force
+        Copy-Item -LiteralPath 'resources/THIRD_PARTY_NOTICES.txt' -Destination 'dist/Tandone-Portable/THIRD_PARTY_NOTICES.txt' -Force
+        [System.IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'dist/Tandone-Portable/tandone.portable'), [byte[]]@())
         # List release files explicitly: never include an existing data folder.
-        Compress-Archive -LiteralPath 'dist/Daylight-Portable/Daylight.exe','dist/Daylight-Portable/README.txt','dist/Daylight-Portable/daylight.portable' -DestinationPath 'dist/Daylight-Portable-Windows.zip' -Force
-        Write-Output ('Packaged: ' + (Join-Path $PSScriptRoot 'dist/Daylight-Portable-Windows.zip'))
+        Compress-Archive -LiteralPath 'dist/Tandone-Portable/Tandone.exe','dist/Tandone-Portable/README.txt','dist/Tandone-Portable/THIRD_PARTY_NOTICES.txt','dist/Tandone-Portable/tandone.portable' -DestinationPath 'dist/Tandone-Portable-Windows.zip' -Force
+        Write-Output ('Packaged: ' + (Join-Path $PSScriptRoot 'dist/Tandone-Portable-Windows.zip'))
     }
 } finally { Pop-Location }

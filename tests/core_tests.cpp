@@ -1,6 +1,7 @@
 #include "../src/infrastructure/sqlite_repository.h"
 #include "../src/application/task_service.h"
 #include "../src/platform/task_time.h"
+#include "../src/domain/stopwatch.h"
 #include <iostream>
 #include <functional>
 #include <cstdio>
@@ -43,6 +44,35 @@ void fixture(const std::wstring& path, const char* sql) {
 }
 int main() {
     try {
+        {
+            Stopwatch watch;
+            expect(!watch.running() && watch.elapsed(1000)==0,"Stopwatch starts idle");
+            expect(!watch.lap(1000),"Cannot record a lap before starting");
+            watch.start(1000); watch.start(1100);
+            expect(watch.elapsed(2234)==1234,"Repeated start does not restart the clock");
+            expect(watch.lap(2234) && watch.lapTime(0)==1234,"First lap equals first split");
+            watch.pause(2500);
+            expect(!watch.running() && watch.elapsed(9000)==1500,"Pause freezes elapsed time");
+            watch.pause(9500);
+            expect(watch.elapsed(10000)==1500,"Repeated pause retains elapsed time");
+            expect(!watch.lap(10000),"Cannot record laps while paused");
+            watch.start(12000);
+            expect(watch.elapsed(12500)==2000,"Resume excludes paused duration");
+            watch.lap(12500);
+            expect(watch.lapTime(1)==766 && watch.splits()[1]==2000,"Laps exclude pauses and splits remain cumulative");
+            expect(watch.currentLap(12600)==100,"Current lap starts after last split");
+            expect(watch.elapsed(12000+3ULL*86400000)==1500+3ULL*86400000,"Timing survives multiple days without daily wrapping");
+            expect(stopwatchTime(3723456)==L"01:02:03.45","Stopwatch displays hours, minutes, seconds and centiseconds");
+            expect(stopwatchTime(360000000)==L"100:00:00.00","Stopwatch hours do not wrap at 24 or 100");
+            watch.reset();
+            expect(!watch.running() && watch.elapsed(20000)==0 && watch.splits().empty(),"Reset clears timing and all laps");
+            watch.start(30000);
+            bool acceptedAllLaps=true;
+            for(std::size_t i=0;i<Stopwatch::maxLaps;++i) acceptedAllLaps=watch.lap(30001+i)&&acceptedAllLaps;
+            expect(acceptedAllLaps,"All 1,000 laps within bounded capacity are accepted");
+            expect(!watch.lap(50000) && watch.splits().size()==Stopwatch::maxLaps,"Lap capacity is bounded without losing existing laps");
+            expect(watch.running() && watch.elapsed(51000)==21000,"Timer continues after lap capacity is reached");
+        }
         expect(validatedTitle(L"  Take a walk\t") == L"Take a walk", "Trim surrounding whitespace");
         rejects([] { validatedTitle(L" \t\n"); }, "Reject blank titles");
         rejects([] { validatedTitle(std::wstring(241, L'a')); }, "Reject overlong titles");
@@ -185,7 +215,7 @@ int main() {
         }
         { SqliteRepository reopened(legacy.path); expect(reopened.get(42).reminderMinutes==30, "Migration is idempotent on reopen"); }
         TemporaryDatabase newer;
-        fixture(newer.path,"PRAGMA user_version=3;");
+        fixture(newer.path,"PRAGMA user_version=4;");
         rejects([&] { SqliteRepository unsupported(newer.path); }, "Reject newer unsupported database versions");
         SYSTEMTIME local{}; local.wYear=2045; local.wMonth=1; local.wDay=15; local.wHour=9; local.wMinute=30;
         auto future=taskTimeFromLocal(local); auto roundTrip=localTaskTime(future);

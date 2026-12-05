@@ -1,7 +1,7 @@
-DAYLIGHT 1.0
-A little focus, every day.
+TANDONE 1.0
+A little less to do.
 
-Open Daylight.exe to start. Requires Windows 10 version 1607 or later, or Windows 11.
+Open Tandone.exe to start. Requires Windows 10 version 1607 or later, or Windows 11.
 
 YOUR TASKS
 Type a task and press Enter. Click a checkbox to finish it, or click the star to
@@ -14,7 +14,7 @@ a reminder: at task time, 5/15/30 minutes, 1 hour, or 1 day before. Save with
 Add task or Save. Edit any task to change these settings. Uncheck its date to
 remove the schedule, or select No reminder to keep the time without an alert.
 
-Keep Daylight open to receive reminders (minimized is fine). There are no
+Keep Tandone open to receive reminders (minimized is fine). There are no
 reminders after exit. Missed reminders appear on the next launch, one at a time.
 Dismiss with OK; the task stays unfinished. Completed and deleted tasks do not
 notify. Delivered reminders do not repeat unless the schedule changes.
@@ -23,6 +23,17 @@ rejected. A reminder already in the past appears shortly after saving.
 
 Search works within the current view. Important shows unfinished starred tasks;
 Completed shows finished tasks. Large lists use pages of 128 tasks.
+
+STOPWATCH
+Open Stopwatch in the sidebar or press Ctrl+Shift+T. Start, pause, resume,
+and reset; record lap and cumulative split times with best/slowest/average
+statistics. Copy results or export CSV; Keep on top pins the window.
+Inside the stopwatch: Space starts/pauses, L records a lap, R resets,
+Ctrl+C copies, and Ctrl+E exports. Reset asks before clearing results.
+Closing the stopwatch or pressing Escape hides it and keeps it running.
+Reopen it from the sidebar. Timing includes computer sleep but excludes
+paused time. Up to 1,000 laps are kept, in pages of 128.
+Closing Tandone ends the session. Copy or export results before exiting.
 
 KEYBOARD
 Ctrl+N: new task       Ctrl+F: search       F2: edit selected task
@@ -36,27 +47,30 @@ YOUR DATA
 Tasks save automatically and stay on your computer. No account or Internet
 connection is needed. Your data is normally stored in:
     %LOCALAPPDATA%\Daylight\tasks.db
-About & shortcuts shows the exact folder. Close Daylight before copying tasks.db
+About & shortcuts shows the exact folder. Close Tandone before copying tasks.db
 as a backup. Replacing the executable does not erase your tasks.
 
-PORTABLE STORAGE
-For a USB flash drive, extract Daylight-Portable-Windows.zip into a folder on the
-drive, then open Daylight.exe. This edition includes daylight.portable, so tasks
-save automatically to data\tasks.db beside the executable. No installation is
-needed. Keep Daylight.exe, daylight.portable, and the entire data folder together
-when copying to another drive or computer. The drive letter can change.
-Close Daylight before copying the folder or safely ejecting the USB drive.
-The drive must be writable. Reminders run only while Daylight is open.
+Tandone was previously named Daylight. Its data folder keeps the original name
+so existing tasks open automatically. Older daylight.portable markers still work.
 
-The regular Daylight-Windows.zip saves to LocalAppData by default. To enable
-portable storage manually, create an empty file called daylight.portable beside
-Daylight.exe before opening it.
+PORTABLE STORAGE
+For a USB flash drive, extract Tandone-Portable-Windows.zip into a folder on the
+drive, then open Tandone.exe. This edition includes tandone.portable, so tasks
+save automatically to data\tasks.db beside the executable. No installation is
+needed. Keep Tandone.exe, tandone.portable, and the entire data folder together
+when copying to another drive or computer. The drive letter can change.
+Close Tandone before copying the folder or safely ejecting the USB drive.
+The drive must be writable. Reminders run only while Tandone is open.
+
+The regular Tandone-Windows.zip saves to LocalAppData by default. To enable
+portable storage manually, create an empty file called tandone.portable beside
+Tandone.exe before opening it.
 Changing the data location opens a separate database; existing tasks are not moved.
-To bring existing tasks to the USB drive, close Daylight, create the portable
+To bring existing tasks to the USB drive, close Tandone, create the portable
 edition's data folder, then copy your existing tasks.db into it before first run.
 Do not replace a tasks.db that already contains tasks you want to keep.
-To update the portable edition, close it and replace Daylight.exe; keep data and
-daylight.portable in place.
+To update the portable edition, close it and replace Tandone.exe; keep data and
+tandone.portable in place.
 
 The Windows release contains no sample tasks, tracking, startup registration,
 or background service. Keep Windows updated for system component updates.

@@ -1,4 +1,10 @@
 #include "window.h"
+#include "stopwatch_window.h"
+#include "calendar_window.h"
+#include "../infrastructure/google_calendar_gateway.h"
+#include "theme.h"
+#include "message_dialog.h"
+#include <uxtheme.h>
 #include "../platform/reminder.h"
 #include <gdiplus.h>
 #include <windowsx.h>
@@ -20,9 +26,10 @@
 
 namespace dayapp {
 namespace {
+using namespace ui;
 enum Control { NavAll = 101, NavImportant, NavCompleted, About, Add, Cancel, Undo,
                Search = 201, Input, Tasks, Edit, Star, Remove, Complete, DueDate, DueTime, Reminder,
-               PreviousPage = 301, NextPage };
+               PreviousPage = 301, NextPage, OpenStopwatch, OpenCalendar };
 enum Command { CompleteCommand = 401, StarCommand, EditCommand, DeleteCommand };
 const int reminderOffsets[] = {-1,0,5,15,30,60,1440};
 const wchar_t* reminderNames[] = {L"No reminder",L"At task time",L"5 minutes before",L"15 minutes before",L"30 minutes before",L"1 hour before",L"1 day before"};
@@ -32,73 +39,6 @@ std::wstring reminderDescription(const Task& task) {
         L"Reminder " + dayapp::number(task.reminderMinutes) + L" min before";
     if (task.reminderDeliveredAt) result += L" (delivered)";
     return result;
-}
-struct Palette {
-    COLORREF canvas = RGB(250,250,247), rail = RGB(240,242,237), surface = RGB(255,255,253);
-    COLORREF text = RGB(32,53,47), muted = RGB(89,107,98), line = RGB(220,226,217);
-    COLORREF accent = RGB(23,107,85), accentText = RGB(255,255,255), selected = RGB(222,237,228);
-    COLORREF danger = RGB(163,47,47), hover = RGB(235,241,234);
-    bool highContrast = false;
-    void update() {
-        HIGHCONTRASTW settings{}; settings.cbSize = sizeof(settings);
-        highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(settings), &settings, 0)
-            && (settings.dwFlags & HCF_HIGHCONTRASTON);
-        if (highContrast) {
-            canvas = rail = surface = GetSysColor(COLOR_WINDOW);
-            text = muted = GetSysColor(COLOR_WINDOWTEXT); line = GetSysColor(COLOR_WINDOWTEXT);
-            accent = selected = hover = GetSysColor(COLOR_HIGHLIGHT); accentText = GetSysColor(COLOR_HIGHLIGHTTEXT);
-            danger = GetSysColor(COLOR_WINDOWTEXT);
-        }
-    }
-};
-Gdiplus::Color color(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
-void fill(HDC dc, RECT rect, COLORREF c) {
-    HBRUSH brush = CreateSolidBrush(c); FillRect(dc, &rect, brush); DeleteObject(brush);
-}
-void rounded(HDC dc, const RECT& rect, float radius, COLORREF background, COLORREF border, bool outline = true) {
-    if (rect.right <= rect.left || rect.bottom <= rect.top) return;
-    Gdiplus::Graphics graphics(dc); graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    float x = static_cast<float>(rect.left) + .5f, y = static_cast<float>(rect.top) + .5f;
-    float width = static_cast<float>(rect.right - rect.left) - 1, height = static_cast<float>(rect.bottom - rect.top) - 1;
-    float diameter = std::min(radius * 2, std::min(width, height));
-    Gdiplus::GraphicsPath path;
-    path.AddArc(x, y, diameter, diameter, 180, 90);
-    path.AddArc(x + width - diameter, y, diameter, diameter, 270, 90);
-    path.AddArc(x + width - diameter, y + height - diameter, diameter, diameter, 0, 90);
-    path.AddArc(x, y + height - diameter, diameter, diameter, 90, 90); path.CloseFigure();
-    Gdiplus::SolidBrush brush(color(background)); graphics.FillPath(&brush, &path);
-    if (outline) { Gdiplus::Pen pen(color(border), 1); graphics.DrawPath(&pen, &path); }
-}
-void label(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF foreground, UINT flags = DT_LEFT) {
-    auto old = SelectObject(dc, font); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, foreground);
-    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect,
-        flags | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-    SelectObject(dc, old);
-}
-enum class Icon { Check, List, Star, Search, Plus, Trash, Pencil };
-void icon(HDC dc, Icon kind, float x, float y, float size, COLORREF foreground, bool solid = false) {
-    using namespace Gdiplus;
-    Graphics graphics(dc); graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    Pen pen(color(foreground), std::max(1.4f, size / 12));
-    pen.SetStartCap(LineCapRound); pen.SetEndCap(LineCapRound); pen.SetLineJoin(LineJoinRound);
-    auto line = [&](float x1, float y1, float x2, float y2) { graphics.DrawLine(&pen, x+x1*size, y+y1*size, x+x2*size, y+y2*size); };
-    switch (kind) {
-    case Icon::Check: line(.18f,.51f,.42f,.74f); line(.42f,.74f,.84f,.24f); break;
-    case Icon::Plus: line(.5f,.18f,.5f,.82f); line(.18f,.5f,.82f,.5f); break;
-    case Icon::List:
-        for (int i = 0; i < 3; ++i) { float yy=.24f+i*.26f; line(.34f,yy,.86f,yy); line(.12f,yy,.16f,yy); } break;
-    case Icon::Star: {
-        PointF points[10];
-        for (int i=0; i<10; ++i) { double angle = -1.57079632679 + i * .6283185307; float r = i%2 ? .21f : .45f;
-            points[i] = PointF(x+size*(.5f+r*static_cast<float>(std::cos(angle))), y+size*(.5f+r*static_cast<float>(std::sin(angle)))); }
-        if (solid) { SolidBrush brush(color(foreground)); graphics.FillPolygon(&brush, points, 10); }
-        else graphics.DrawPolygon(&pen, points, 10);
-        break;
-    }
-    case Icon::Search: graphics.DrawEllipse(&pen,x+size*.12f,y+size*.1f,size*.56f,size*.56f); line(.61f,.61f,.87f,.87f); break;
-    case Icon::Trash: line(.2f,.28f,.8f,.28f); line(.35f,.12f,.65f,.12f); line(.28f,.3f,.34f,.86f); line(.72f,.3f,.66f,.86f); line(.34f,.86f,.66f,.86f); break;
-    case Icon::Pencil: line(.2f,.7f,.68f,.18f); line(.68f,.18f,.82f,.32f); line(.82f,.32f,.34f,.82f); line(.34f,.82f,.17f,.85f); line(.17f,.85f,.2f,.7f); break;
-    }
 }
 std::wstring addedDate(const Task& task) {
     std::time_t timestamp = static_cast<std::time_t>(task.createdAt);
@@ -112,6 +52,13 @@ std::wstring addedDate(const Task& task) {
 struct MainWindow::Impl {
     TaskRepository& repository;
     TaskService service;
+    CalendarSyncService calendarSync;
+    CalendarWindow calendarWindow;
+    CalendarSyncRepository& calendarRepository;
+    std::vector<std::wstring> calendarStatuses;
+    StopwatchWindow stopwatch;
+    HWND stopwatchButton = nullptr;
+    HWND calendarButton = nullptr;
     std::wstring dataDirectory;
     HWND window = nullptr, input = nullptr, search = nullptr, list = nullptr;
     HWND navAll = nullptr, navImportant = nullptr, navCompleted = nullptr, about = nullptr;
@@ -131,9 +78,10 @@ struct MainWindow::Impl {
     std::vector<Task> cache;
     TaskId editingId = 0;
     bool refreshing = false, failed = false, showingReminder = false;
+    HWND hovered = nullptr;
     std::wstring status = L"All changes saved on this device.";
-    explicit Impl(TaskRepository& repository, std::wstring directory)
-        : repository(repository), service(repository), dataDirectory(std::move(directory)) { palette.update(); }
+    explicit Impl(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring directory)
+        : repository(repository), service(repository), calendarSync(calendarRepository,std::unique_ptr<CalendarGateway>(new GoogleCalendarGateway)), calendarWindow(calendarSync), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
     ~Impl() {
         if (rowHeight) ImageList_Destroy(rowHeight);
         destroyFonts(); if (surfaceBrush) DeleteObject(surfaceBrush); if (canvasBrush) DeleteObject(canvasBrush);
@@ -150,9 +98,10 @@ struct MainWindow::Impl {
     }
     void createFonts() {
         destroyFonts(); normal=font(15); smallFont=font(12); title=font(29,FW_SEMIBOLD); bold=font(14,FW_SEMIBOLD); brand=font(22,FW_SEMIBOLD);
-        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
+        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, stopwatchButton, calendarButton, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
             if (control) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(normal), TRUE);
         for (HWND control : {searchLabel, inputLabel, statusText, pageText, dueDateLabel, dueTimeLabel, reminderLabel, reminderHint}) if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(smallFont),TRUE);
+        if(reminder) { SendMessageW(reminder,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(34)); SendMessageW(reminder,CB_SETITEMHEIGHT,0,px(34)); }
         if (list) {
             HIMAGELIST next = ImageList_Create(1, px(88), ILC_COLOR32, 1, 0);
             ListView_SetImageList(list, next, LVSIL_SMALL);
@@ -161,15 +110,19 @@ struct MainWindow::Impl {
         }
     }
     HWND button(const wchar_t* text, int id) {
-        return CreateWindowExW(0,L"BUTTON",text,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
+        HWND control=CreateWindowExW(0,L"BUTTON",text,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
             0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
+        SetWindowSubclass(control,controlProcedure,1,reinterpret_cast<DWORD_PTR>(this));
+        return control;
     }
     void controls() {
         navAll = button(L"All tasks", NavAll); navImportant=button(L"Important",NavImportant); navCompleted=button(L"Completed",NavCompleted);
         about=button(L"About & shortcuts",About);
+        stopwatchButton=button(L"Stopwatch",OpenStopwatch);
+        calendarButton=button(L"Google Calendar",OpenCalendar);
         searchLabel=CreateWindowExW(0,L"STATIC",L"Search tasks",WS_CHILD|WS_VISIBLE,0,0,0,0,window,nullptr,nullptr,nullptr);
         search=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Search),nullptr,nullptr);
-        SendMessageW(search,EM_LIMITTEXT,240,0); SendMessageW(search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Find a little focus..."));
+        SendMessageW(search,EM_LIMITTEXT,240,0); SendMessageW(search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Find a task..."));
         inputLabel=CreateWindowExW(0,L"STATIC",L"Quick add",WS_CHILD|WS_VISIBLE,0,0,0,0,window,nullptr,nullptr,nullptr);
         input=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Input),nullptr,nullptr);
         SendMessageW(input,EM_LIMITTEXT,240,0); SendMessageW(input,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"What would you like to get done?"));
@@ -186,8 +139,9 @@ struct MainWindow::Impl {
         // works on Unicode controls and keeps the input to hours and minutes.
         SendMessageA(dueTime,DTM_SETFORMATA,0,reinterpret_cast<LPARAM>("HH:mm"));
         reminderLabel=fieldLabel(L"Reminder");
-        reminder=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Reminder),nullptr,nullptr);
+        reminder=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS|WS_VSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Reminder),nullptr,nullptr);
         for (const wchar_t* name : reminderNames) SendMessageW(reminder,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+        SetWindowSubclass(reminder,comboProcedure,1,reinterpret_cast<DWORD_PTR>(this));
         resetSchedule();
         list=CreateWindowExW(0,WC_LISTVIEWW,L"Tasks",WS_CHILD|WS_VISIBLE|WS_TABSTOP|LVS_REPORT|LVS_OWNERDATA|LVS_NOCOLUMNHEADER|LVS_SINGLESEL|LVS_SHOWSELALWAYS,
             0,0,0,0,window,reinterpret_cast<HMENU>(Tasks),nullptr,nullptr);
@@ -195,22 +149,77 @@ struct MainWindow::Impl {
         ListView_SetBkColor(list,palette.canvas); ListView_SetTextBkColor(list,palette.canvas); ListView_SetTextColor(list,palette.text);
         LVCOLUMNW column{}; column.mask=LVCF_WIDTH|LVCF_TEXT; column.cx=px(600); column.pszText=const_cast<wchar_t*>(L"Task"); ListView_InsertColumn(list,0,&column);
         complete=button(L"Complete",Complete); edit=button(L"Edit",Edit); star=button(L"Mark important",Star); remove=button(L"Delete",Remove);
-        reminderHint=fieldLabel(L"Reminders work while Daylight is open, including minimized.");
+        reminderHint=fieldLabel(L"Reminders work while Tandone is open, including minimized.");
         statusText=CreateWindowExW(0,L"STATIC",status.c_str(),WS_CHILD|WS_VISIBLE|SS_LEFT|SS_CENTERIMAGE|SS_ENDELLIPSIS,
             0,0,0,0,window,nullptr,nullptr,nullptr);
         previousPage=button(L"Previous",PreviousPage); nextPage=button(L"Next",NextPage);
         pageText=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_CENTER|SS_CENTERIMAGE,
             0,0,0,0,window,nullptr,nullptr,nullptr);
         surfaceBrush=CreateSolidBrush(palette.surface); canvasBrush=CreateSolidBrush(palette.canvas); createFonts();
+        applyControlTheme();
         ShowWindow(cancel,SW_HIDE); refresh(false); SetFocus(input);
     }
     void place(HWND control, int x, int y, int w, int h) { MoveWindow(control,px(x),px(y),px(w),px(h),TRUE); }
+    int searchWidthForLayout() const { return std::min(230,(width-36-mainX)/2-15); }
+    void applyControlTheme() {
+        // Preserve native date editing, calendar geometry and system accessibility.
+        SetWindowTheme(reminder,L"",L"");
+        COMBOBOXINFO info{};info.cbSize=sizeof(info);
+        if(GetComboBoxInfo(reminder,&info)&&info.hwndList)SetWindowTheme(info.hwndList,L"",L"");
+    }
+    static LRESULT CALLBACK controlProcedure(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data) {
+        auto self=reinterpret_cast<Impl*>(data);
+        if(message==WM_MOUSEMOVE&&self->hovered!=hwnd) {
+            HWND previous=self->hovered;self->hovered=hwnd;
+            if(previous)InvalidateRect(previous,nullptr,FALSE);
+            TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};TrackMouseEvent(&track);
+            InvalidateRect(hwnd,nullptr,FALSE);
+        }
+        if(message==WM_MOUSELEAVE&&self->hovered==hwnd){self->hovered=nullptr;InvalidateRect(hwnd,nullptr,FALSE);}
+        if(message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_ENABLE) {
+            InvalidateRect(self->window,nullptr,FALSE);InvalidateRect(hwnd,nullptr,FALSE);
+        }
+        if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,controlProcedure,1);
+        return DefSubclassProc(hwnd,message,w,l);
+    }
+    void drawReminder(const DRAWITEMSTRUCT& item) {
+        bool closed=(item.itemState&ODS_COMBOBOXEDIT)!=0;
+        bool selected=!closed&&(item.itemState&ODS_SELECTED);
+        COLORREF background=selected?palette.selected:palette.surface;
+        COLORREF foreground=selected&&palette.highContrast?palette.accentText:palette.text;
+        fill(item.hDC,item.rcItem,background);
+        int index=static_cast<int>(item.itemID);
+        if(index>=0&&index<7){RECT r=item.rcItem;r.left+=px(12);r.right-=px(12);label(item.hDC,reminderNames[index],r,normal,foreground);}
+        if(item.itemState&ODS_FOCUS){RECT r=item.rcItem;InflateRect(&r,-px(3),-px(3));DrawFocusRect(item.hDC,&r);}
+    }
+    static LRESULT CALLBACK comboProcedure(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data) {
+        auto self=reinterpret_cast<Impl*>(data);
+        if(message==WM_PAINT) {
+            PAINTSTRUCT state{};HDC dc=BeginPaint(hwnd,&state);RECT r{};GetClientRect(hwnd,&r);
+            bool enabled=IsWindowEnabled(hwnd),focus=GetFocus()==hwnd;
+            fill(dc,r,self->palette.canvas);
+            rounded(dc,r,static_cast<float>(self->px(9)),enabled?self->palette.surface:self->palette.disabledSurface,focus?self->palette.accent:self->palette.line);
+            int index=static_cast<int>(SendMessageW(hwnd,CB_GETCURSEL,0,0));
+            RECT text=r;text.left+=self->px(12);text.right-=self->px(36);
+            COLORREF fg=enabled?self->palette.text:self->palette.muted;
+            if(index>=0&&index<7)label(dc,reminderNames[index],text,self->normal,fg);
+            icon(dc,Icon::Chevron,static_cast<float>(r.right-self->px(27)),static_cast<float>((r.bottom-self->px(16))/2),static_cast<float>(self->px(16)),fg);
+            if(focus){RECT ring=r;InflateRect(&ring,-self->px(4),-self->px(4));DrawFocusRect(dc,&ring);}
+            EndPaint(hwnd,&state);return 0;
+        }
+        if(message==WM_ERASEBKGND)return 1;
+        if(message==WM_SETFOCUS||message==WM_KILLFOCUS||message==WM_ENABLE)InvalidateRect(hwnd,nullptr,FALSE);
+        if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,comboProcedure,1);
+        return DefSubclassProc(hwnd,message,w,l);
+    }
     void layout() {
         RECT client{}; GetClientRect(window,&client); width=MulDiv(client.right,96,dpi); height=MulDiv(client.bottom,96,dpi);
         rail = width < 870 ? 180 : 218; mainX=rail+36;
         int right=width-36, content=right-mainX;
         place(navAll,16,145,rail-32,46); place(navImportant,16,199,rail-32,46); place(navCompleted,16,253,rail-32,46);
         place(about,16,height-67,rail-32,36);
+        place(stopwatchButton,16,323,rail-32,46);
+        place(calendarButton,16,377,rail-32,46);
         int searchWidth = std::min(230,content/2-15);
         place(searchLabel,right-searchWidth,32,searchWidth,18); place(search,right-searchWidth+38,67,searchWidth-54,24);
         place(inputLabel,mainX,136,content,18);
@@ -219,10 +228,10 @@ struct MainWindow::Impl {
         place(add,right-(editingId?159:116),171,editingId?82:108,43);
         place(cancel,right-71,171,71,43); ShowWindow(cancel,editingId?SW_SHOW:SW_HIDE);
         int dateWidth=std::min(190,content-302), timeX=mainX+dateWidth+12, reminderX=timeX+112;
-        place(dueDateLabel,mainX,230,dateWidth,18); place(dueDate,mainX,251,dateWidth,30);
-        place(dueTimeLabel,timeX,230,100,18); place(dueTime,timeX,251,100,30);
+        place(dueDateLabel,mainX,230,dateWidth,18); place(dueDate,mainX+8,257,dateWidth-16,24);
+        place(dueTimeLabel,timeX,230,100,18); place(dueTime,timeX+8,257,84,24);
         place(reminderLabel,reminderX,230,right-reminderX,18); place(reminder,reminderX,251,right-reminderX,250);
-        place(reminderHint,mainX,289,content,18);
+        place(reminderHint,mainX,295,content,18);
         place(list,mainX, listTop,content,height-listTop-114);
         int listWidth = px(content)-GetSystemMetrics(SM_CXVSCROLL)-2;
         ListView_SetColumnWidth(list,0,std::max(px(100),listWidth));
@@ -272,6 +281,10 @@ struct MainWindow::Impl {
             std::wstring completedName=L"Completed ("+dayapp::number(counts.completed)+L")";
             SetWindowTextW(navAll,allName.c_str()); SetWindowTextW(navImportant,importantName.c_str()); SetWindowTextW(navCompleted,completedName.c_str());
             refreshing=false; updateActions(); InvalidateRect(list,nullptr,FALSE); InvalidateRect(window,nullptr,FALSE);
+            calendarStatuses.clear();
+            if(!calendarRepository.calendarConnection().subject.empty())
+                for(const auto& task:cache)calendarStatuses.push_back(calendarRepository.calendarTaskStatus(task.id));
+            calendarSync.changed();calendarWindow.update();
             armReminder();
         } catch (...) { refreshing=false; throw; }
     }
@@ -313,7 +326,7 @@ struct MainWindow::Impl {
         if(!next) return;
         std::int64_t seconds=std::max<std::int64_t>(1,std::min<std::int64_t>(60,next-currentTime()));
         if(!SetTimer(window,2,static_cast<UINT>(seconds*1000),nullptr))
-            throw std::runtime_error("Could not start reminders. Reopen Daylight to try again.");
+            throw std::runtime_error("Could not start reminders. Reopen Tandone to try again.");
     }
     void checkReminder() {
         KillTimer(window,2);
@@ -322,9 +335,11 @@ struct MainWindow::Impl {
             auto pending=repository.dueReminders(currentTime(),1);
             if(!pending.empty()) {
                 showingReminder=true;
-                bool shown=showTaskReminder(window,pending.front());
+                MessageBeep(MB_ICONINFORMATION);
+                bool shown=ui::showMessage(window,L"Tandone task reminder",L"Time for your task",
+                    taskReminderText(pending.front()));
                 showingReminder=false;
-                if(!shown) throw std::runtime_error("Could not show the task reminder. Daylight will retry shortly.");
+                if(!shown) throw std::runtime_error("Could not show the task reminder. Tandone will retry shortly.");
                 repository.markReminderDelivered(pending.front(),currentTime());
                 refresh();
             }
@@ -399,12 +414,12 @@ struct MainWindow::Impl {
         offset=next; cancelEdit(); refresh(false); ListView_EnsureVisible(list,0,FALSE); SetFocus(list);
     }
     void aboutDialog() {
-        std::wstring text=L"Daylight 1.0\nA little focus, every day.\n\n"
+        std::wstring text=L"Tandone 1.0\nA little less to do.\n\n"
             L"Ctrl+N  Add a task\nCtrl+F  Search\nF2  Edit the selected task\nSpace  Complete or reopen\nCtrl+S  Mark or unmark important\nDelete  Delete the selected task\nCtrl+Z  Undo the last task change (outside text fields)\nEscape  Cancel editing or clear search\n\n"
-            L"Ctrl+Left / Ctrl+Right  Previous / next task page\n\n"
-            L"Set an optional task date, time and reminder when adding or editing.\nReminders work while Daylight is open (including minimized).\nMissed reminders appear when you next open Daylight.\n\n"
-            L"Your tasks are saved offline in:\n"+dataDirectory+L"\n\nNo account. No tracking. Just your next step.";
-        MessageBoxW(window,text.c_str(),L"About Daylight",MB_OK|MB_ICONINFORMATION);
+            L"Ctrl+Left / Ctrl+Right  Previous / next task page\nCtrl+Shift+T  Open stopwatch\n\n"
+            L"Set an optional task date, time and reminder when adding or editing.\nReminders work while Tandone is open (including minimized).\nMissed reminders appear when you next open Tandone.\n\n"
+            L"Your tasks are saved offline in:\n"+dataDirectory+L"\n\nGoogle Calendar is optional; connect it from the sidebar.\nNo account is needed for local tasks. No tracking.";
+        ui::showMessage(window,L"About Tandone",L"About & shortcuts",text);
     }
     void command(int id) {
         switch(id) {
@@ -415,6 +430,8 @@ struct MainWindow::Impl {
         case Star:case StarCommand:toggle(true);break;case Remove:case DeleteCommand:deleteSelected();break;
         case Complete:case CompleteCommand:toggle(false);break;case About:aboutDialog();break;
         case PreviousPage:changePage(-1);break;case NextPage:changePage(1);break;
+        case OpenStopwatch:stopwatch.show(window);break;
+        case OpenCalendar:calendarWindow.show(window);break;
         }
     }
     void drawButton(const DRAWITEMSTRUCT& item) {
@@ -422,12 +439,20 @@ struct MainWindow::Impl {
         bool isNav=id==NavAll||id==NavImportant||id==NavCompleted;
         bool chosen=(id==NavAll&&query.filter==Filter::All)||(id==NavImportant&&query.filter==Filter::Important)||(id==NavCompleted&&query.filter==Filter::Completed);
         bool disabled=(item.itemState&ODS_DISABLED)!=0, pressed=(item.itemState&ODS_SELECTED)!=0;
-        COLORREF background=isNav||id==About?palette.rail:palette.canvas;
-        COLORREF foreground=palette.text;
+        bool hot=hovered==item.hwndItem&&!disabled;
+        bool onRail=isNav||id==About||id==OpenStopwatch||id==OpenCalendar;
+        COLORREF background=onRail?palette.rail:palette.canvas;
+        COLORREF foreground=onRail?palette.railText:palette.text;
         fill(item.hDC,r,background);
-        if(id==Add) { background=pressed?palette.text:palette.accent; foreground=palette.accentText; rounded(item.hDC,r,static_cast<float>(px(9)),background,background,false); }
-        else if(chosen||pressed) { background=palette.selected; rounded(item.hDC,r,static_cast<float>(px(9)),background,background,false); foreground=palette.highContrast?palette.accentText:palette.accent; }
-        if(disabled) foreground=palette.muted;
+        if(id==Add) { background=disabled?palette.disabledSurface:pressed?palette.accentPressed:hot?palette.accentHover:palette.accent; foreground=palette.accentText; rounded(item.hDC,r,static_cast<float>(px(9)),background,background,false); }
+        else if(chosen||pressed||hot) {
+            background=onRail?palette.railSelected:pressed?palette.selected:palette.hover;
+            rounded(item.hDC,r,static_cast<float>(px(9)),background,background,false);
+            foreground=palette.highContrast?palette.accentText:chosen?palette.mint:onRail?palette.railText:palette.text;
+        }
+        if(!onRail&&id!=Add&&!pressed&&!hot)
+            rounded(item.hDC,r,static_cast<float>(px(9)),disabled?palette.canvas:palette.surface,palette.line);
+        if(disabled) foreground=isNav||id==About?palette.railMuted:palette.muted;
         int inset=px(isNav?16:10);
         RECT textRect=r; textRect.left+=inset;textRect.right-=inset;
         if(isNav) {
@@ -446,7 +471,11 @@ struct MainWindow::Impl {
                 textRect.left+=px(21);
             }
             if(id==Remove&&!disabled) foreground=palette.danger;
-            label(item.hDC,text,textRect,id==Add?bold:smallFont,foreground,DT_CENTER);
+            if(id==OpenStopwatch) {
+                icon(item.hDC,Icon::Stopwatch,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
+                textRect.left=px(46);
+                label(item.hDC,text,textRect,normal,foreground);
+            } else label(item.hDC,text,textRect,id==Add?bold:smallFont,foreground,DT_CENTER);
         }
         if(item.itemState&ODS_FOCUS) { RECT focus=r;InflateRect(&focus,-px(3),-px(3));DrawFocusRect(item.hDC,&focus); }
     }
@@ -454,16 +483,16 @@ struct MainWindow::Impl {
         int index=static_cast<int>(draw.nmcd.dwItemSpec); Task* task=taskAt(index);if(!task)return;
         RECT r{};ListView_GetItemRect(list,index,&r,LVIR_BOUNDS);
         bool selected=(ListView_GetItemState(list,index,LVIS_SELECTED)&LVIS_SELECTED)!=0;
-        COLORREF background=selected?palette.selected:palette.canvas;
+        COLORREF background=selected?palette.selected:palette.surface;
         COLORREF foreground=selected&&palette.highContrast?palette.accentText:palette.text;
         COLORREF secondary=selected&&palette.highContrast?palette.accentText:palette.muted;
         fill(draw.nmcd.hdc,r,palette.canvas);
-        RECT row=r;row.bottom-=px(6);rounded(draw.nmcd.hdc,row,static_cast<float>(px(11)),background,selected?palette.selected:palette.line,!selected);
+        RECT row=r;row.bottom-=px(6);rounded(draw.nmcd.hdc,row,static_cast<float>(px(10)),background,background,false);
         int checkbox=px(20), cx=r.left+px(20), cy=r.top+px(22);
         RECT check={cx,cy,cx+checkbox,cy+checkbox};
-        COLORREF completedColor=palette.highContrast?foreground:palette.accent;
+        COLORREF completedColor=palette.highContrast?foreground:palette.mint;
         rounded(draw.nmcd.hdc,check,static_cast<float>(px(6)),task->completed?completedColor:background,task->completed?completedColor:secondary,true);
-        if(task->completed)icon(draw.nmcd.hdc,Icon::Check,static_cast<float>(cx+px(3)),static_cast<float>(cy+px(3)),static_cast<float>(px(14)),palette.highContrast?background:palette.accentText);
+        if(task->completed)icon(draw.nmcd.hdc,Icon::Check,static_cast<float>(cx+px(3)),static_cast<float>(cy+px(3)),static_cast<float>(px(14)),palette.highContrast?background:palette.success);
         RECT textRect={r.left+px(56),r.top+px(10),r.right-px(64),r.top+px(34)};
         label(draw.nmcd.hdc,task->title,textRect,normal,task->completed?secondary:foreground);
         if(task->completed) {
@@ -475,29 +504,36 @@ struct MainWindow::Impl {
         std::wstring detail=task->dueAt ? (task->completed?L"Task time: ":task->dueAt<currentTime()?L"Overdue: ":L"Due: ")+formattedTaskTime(task->dueAt) :
             task->completed?L"Done. A little win for your day.":task->starred?L"Important  /  "+addedDate(*task):addedDate(*task);
         label(draw.nmcd.hdc,detail,meta,smallFont,secondary);
-        if(task->dueAt) { meta.top+=px(18);meta.bottom+=px(18);label(draw.nmcd.hdc,reminderDescription(*task),meta,smallFont,secondary); }
-        icon(draw.nmcd.hdc,Icon::Star,static_cast<float>(r.right-px(41)),static_cast<float>(r.top+px(23)),static_cast<float>(px(18)),task->starred?completedColor:secondary,task->starred);
+        if(task->dueAt) {
+            meta.top+=px(18);meta.bottom+=px(18);std::wstring reminder=reminderDescription(*task);
+            if(static_cast<std::size_t>(index)<calendarStatuses.size()&&!calendarStatuses[index].empty())reminder+=L" | Calendar: "+calendarStatuses[index];
+            label(draw.nmcd.hdc,reminder,meta,smallFont,secondary);
+        }
+        icon(draw.nmcd.hdc,Icon::Star,static_cast<float>(r.right-px(41)),static_cast<float>(r.top+px(23)),static_cast<float>(px(18)),task->starred?(palette.highContrast?foreground:palette.important):secondary,task->starred);
         if(selected&&GetFocus()==list) { RECT focus=row;InflateRect(&focus,-px(3),-px(3));DrawFocusRect(draw.nmcd.hdc,&focus); }
     }
     void paint(HDC dc) {
         RECT client{};GetClientRect(window,&client);fill(dc,client,palette.canvas);fill(dc,rect(0,0,rail,height),palette.rail);
         RECT logo=rect(24,35,36,36);rounded(dc,logo,static_cast<float>(px(11)),palette.accent,palette.accent,false);
         icon(dc,Icon::Check,static_cast<float>(px(32)),static_cast<float>(px(43)),static_cast<float>(px(20)),palette.accentText);
-        label(dc,L"Daylight",rect(70,35,rail-82,36),brand,palette.text);
-        label(dc,L"A little focus, every day.",rect(24,83,rail-40,22),smallFont,palette.muted);
-        label(dc,L"YOUR SPACE",rect(30,116,rail-50,22),smallFont,palette.muted);
+        label(dc,L"Tandone",rect(70,35,rail-78,36),brand,palette.railText);
+        label(dc,L"A little less to do.",rect(24,83,rail-40,22),smallFont,palette.railMuted);
+        fill(dc,rect(24,122,rail-48,1),palette.railSelected);
         if(height>620) {
-            label(dc,L"One thing at a time.",rect(28,height-138,rail-48,22),bold,palette.text);
-            label(dc,L"Your pace is a good pace.",rect(28,height-111,rail-48,20),smallFont,palette.muted);
+            label(dc,L"One thing at a time.",rect(28,height-138,rail-48,22),bold,palette.railText);
+            label(dc,L"Each tick is a little lighter.",rect(28,height-111,rail-48,20),smallFont,palette.railMuted);
         }
         std::wstring heading=query.filter==Filter::All?L"All tasks":query.filter==Filter::Important?L"Important":L"Completed";
-        label(dc,heading,rect(mainX,35,width-mainX-300,44),title,palette.text);
+        label(dc,heading,rect(mainX,35,width-36-searchWidthForLayout()-24-mainX,44),title,palette.text);
         label(dc,query.filter==Filter::Completed?L"Small wins. Real progress.":query.filter==Filter::Important?L"A little space for what matters most.":L"Make room for what matters.",rect(mainX,89,width-mainX-50,24),normal,palette.muted);
         int searchWidth=std::min(230,(width-36-mainX)/2-15);
-        RECT searchBox=rect(width-36-searchWidth,57,searchWidth,44);rounded(dc,searchBox,static_cast<float>(px(9)),palette.surface,palette.line);
+        RECT searchBox=rect(width-36-searchWidth,57,searchWidth,44);rounded(dc,searchBox,static_cast<float>(px(9)),palette.surface,GetFocus()==search?palette.accent:palette.line);
         icon(dc,Icon::Search,static_cast<float>(searchBox.left+px(12)),static_cast<float>(searchBox.top+px(13)),static_cast<float>(px(18)),palette.muted);
-        rounded(dc,rect(mainX,165,width-mainX-36,55),static_cast<float>(px(11)),palette.surface,palette.line);
-        label(dc,editingId?L"Enter to save  /  Escape to cancel":L"Enter to add  /  F2 to edit  /  Space to complete",rect(mainX+2,311,width-mainX-40,22),smallFont,palette.muted);
+        rounded(dc,rect(mainX,165,width-mainX-36,55),static_cast<float>(px(11)),palette.surface,GetFocus()==input?palette.accent:palette.line);
+        int dateWidth=std::min(190,width-36-mainX-302), timeX=mainX+dateWidth+12;
+        rounded(dc,rect(mainX,251,dateWidth,36),static_cast<float>(px(9)),palette.surface,GetFocus()==dueDate?palette.accent:palette.line);
+        rounded(dc,rect(timeX,251,100,36),static_cast<float>(px(9)),IsWindowEnabled(dueTime)?palette.surface:palette.disabledSurface,GetFocus()==dueTime?palette.accent:palette.line);
+        label(dc,editingId?L"Enter to save  /  Escape to cancel":L"Enter to add  /  F2 to edit  /  Space to complete",rect(mainX+2,317,width-mainX-40,22),smallFont,palette.muted);
         std::wstring countText=dayapp::number(total)+(total==1?L" task":L" tasks");
         if(!query.search.empty())countText+=L" found";
         else if(query.filter==Filter::All)countText+=L"  /  "+dayapp::number(counts.active)+L" left to do";
@@ -530,15 +566,44 @@ struct MainWindow::Impl {
         if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,listProcedure,1);
         return DefSubclassProc(hwnd,message,w,l);
     }
+    struct MenuEntry {
+        struct { DWORD signature, length; LPWSTR text; } accessibility;
+        const wchar_t* text;
+        const wchar_t* shortcut;
+        Icon glyph;
+    };
+    void drawMenu(const DRAWITEMSTRUCT& item) {
+        auto entry=reinterpret_cast<MenuEntry*>(item.itemData);if(!entry)return;
+        bool selected=(item.itemState&ODS_SELECTED)!=0;
+        fill(item.hDC,item.rcItem,palette.surface);
+        RECT r=item.rcItem;InflateRect(&r,-px(3),-px(2));
+        if(selected)rounded(item.hDC,r,static_cast<float>(px(7)),palette.selected,palette.selected,false);
+        COLORREF fg=selected&&palette.highContrast?palette.accentText:item.itemID==DeleteCommand?palette.danger:palette.text;
+        icon(item.hDC,entry->glyph,static_cast<float>(r.left+px(10)),static_cast<float>(r.top+px(8)),static_cast<float>(px(18)),fg);
+        RECT text=r;text.left+=px(40);text.right-=px(76);label(item.hDC,entry->text,text,normal,fg);
+        text=r;text.left=text.right-px(70);text.right-=px(12);
+        label(item.hDC,entry->shortcut,text,smallFont,selected&&palette.highContrast?palette.accentText:palette.muted,DT_RIGHT);
+    }
     void contextMenu(LPARAM coordinates) {
         if(!selectedId())return;
         POINT point={GET_X_LPARAM(coordinates),GET_Y_LPARAM(coordinates)};
         if(point.x==-1&&point.y==-1){RECT r{};int index=ListView_GetNextItem(list,-1,LVNI_SELECTED);ListView_GetItemRect(list,index,&r,LVIR_BOUNDS);point={r.left+px(50),r.bottom};ClientToScreen(list,&point);}
         HMENU menu=CreatePopupMenu();
-        AppendMenuW(menu,MF_STRING,CompleteCommand,L"Complete / reopen\tSpace");
-        AppendMenuW(menu,MF_STRING,StarCommand,L"Important / unmark\tCtrl+S");
-        AppendMenuW(menu,MF_STRING,EditCommand,L"Edit task\tF2");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(menu,MF_STRING,DeleteCommand,L"Delete task\tDelete");
+        Task* task=taskAt(ListView_GetNextItem(list,-1,LVNI_SELECTED));
+        // MSAAMENUINFO layout keeps owner-drawn menu names available to Windows.
+        MenuEntry entries[]={
+            {{0xAA0DF00D,0,nullptr},task&&task->completed?L"Reopen task":L"Complete task",L"Space",Icon::Check},
+            {{0xAA0DF00D,0,nullptr},task&&task->starred?L"Unmark important":L"Mark important",L"Ctrl+S",Icon::Star},
+            {{0xAA0DF00D,0,nullptr},L"Edit task",L"F2",Icon::Pencil},
+            {{0xAA0DF00D,0,nullptr},L"Delete task",L"Delete",Icon::Trash}};
+        const int commands[]={CompleteCommand,StarCommand,EditCommand,DeleteCommand};
+        MENUINFO info{};info.cbSize=sizeof(info);info.fMask=MIM_BACKGROUND;info.hbrBack=surfaceBrush;SetMenuInfo(menu,&info);
+        for(int i=0;i<4;++i) {
+            if(i==3)AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+            entries[i].accessibility.length=static_cast<DWORD>(std::wcslen(entries[i].text));
+            entries[i].accessibility.text=const_cast<wchar_t*>(entries[i].text);
+            AppendMenuW(menu,MF_OWNERDRAW,commands[i],reinterpret_cast<LPCWSTR>(&entries[i]));
+        }
         int action=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,point.x,point.y,0,window,nullptr);DestroyMenu(menu);
         if(action)command(action);
     }
@@ -552,6 +617,7 @@ struct MainWindow::Impl {
                 Task* task=taskAt(info->item.iItem);
                 std::wstring accessible=task?task->title+(task->completed?L", completed":L", not completed")+(task->starred?L", important":L""):L"";
                 if(task&&task->dueAt) accessible+=L", task time "+formattedTaskTime(task->dueAt)+L", "+reminderDescription(*task);
+                if(task&&static_cast<std::size_t>(info->item.iItem)<calendarStatuses.size()&&!calendarStatuses[info->item.iItem].empty())accessible+=L", Calendar: "+calendarStatuses[info->item.iItem];
                 if(info->item.pszText&&info->item.cchTextMax>0) lstrcpynW(info->item.pszText,accessible.c_str(),info->item.cchTextMax);
             } return 0;
         }
@@ -576,13 +642,18 @@ struct MainWindow::Impl {
         return 0;
     }
     bool translate(MSG& message) {
+        if(calendarWindow.translate(message))return true;
+        if(stopwatch.translate(message))return true;
         if(message.message!=WM_KEYDOWN)return false;
         bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
+        if(ctrl&&(GetKeyState(VK_SHIFT)&0x8000)&&message.wParam=='T'){stopwatch.show(window);return true;}
         HWND focused=GetFocus();
         if(ctrl&&message.wParam=='N'){cancelEdit();SetFocus(input);return true;}
         if(ctrl&&message.wParam=='F'){SetFocus(search);SendMessageW(search,EM_SETSEL,0,-1);return true;}
         if(ctrl&&message.wParam=='Z'&&focused!=input&&focused!=search){undoLast();return true;}
         if(message.wParam==VK_ESCAPE){
+            if((focused==reminder&&SendMessageW(reminder,CB_GETDROPPEDSTATE,0,0))||
+               (focused==dueDate&&DateTime_GetMonthCal(dueDate)))return false;
             if(editingId){cancelEdit();notice(L"Editing cancelled.");}
             else if(!windowText(search).empty()){SetWindowTextW(search,L"");KillTimer(window,1);query.search.clear();offset=0;refresh(false);}
             SetFocus(input);return true;
@@ -602,7 +673,7 @@ struct MainWindow::Impl {
         switch(message) {
         case WM_CREATE: {
             HDC dc=GetDC(window);dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(window,dc);
-            controls();SetWindowSubclass(list,listProcedure,1,reinterpret_cast<DWORD_PTR>(this));layout();return 0;
+            controls();SetWindowSubclass(list,listProcedure,1,reinterpret_cast<DWORD_PTR>(this));layout();calendarSync.attach(window);return 0;
         }
         case WM_SIZE:if(list)layout();return 0;
         case WM_GETMINMAXINFO: {
@@ -612,22 +683,37 @@ struct MainWindow::Impl {
         case WM_SETTINGCHANGE: {
             palette=Palette{};palette.update();DeleteObject(surfaceBrush);surfaceBrush=CreateSolidBrush(palette.surface);
             DeleteObject(canvasBrush);canvasBrush=CreateSolidBrush(palette.canvas);
-            ListView_SetBkColor(list,palette.canvas);ListView_SetTextBkColor(list,palette.canvas);InvalidateRect(window,nullptr,TRUE);return 0;}
+            ListView_SetBkColor(list,palette.canvas);ListView_SetTextBkColor(list,palette.canvas);ListView_SetTextColor(list,palette.text);applyControlTheme();
+            RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);return 0;}
         case WM_COMMAND:
+            if((LOWORD(w)==Input||LOWORD(w)==Search)&&(HIWORD(w)==EN_SETFOCUS||HIWORD(w)==EN_KILLFOCUS))InvalidateRect(window,nullptr,FALSE);
             if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE){SetTimer(window,1,180,nullptr);return 0;}
             if(HIWORD(w)==BN_CLICKED)command(LOWORD(w));
             return 0;
         case WM_TIMER:
             if(w==1){KillTimer(window,1);query.search=windowText(search);offset=0;refresh(false);}
             else if(w==2)checkReminder();
+            else if(w==CalendarSyncService::timerId){calendarSync.tick();calendarWindow.update();}
             return 0;
-        case WM_TIMECHANGE:armReminder();return 0;
-        case WM_POWERBROADCAST:if(w==PBT_APMRESUMEAUTOMATIC)armReminder();return TRUE;
-        case WM_DRAWITEM:drawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(l));return TRUE;
+        case CalendarSyncService::completedMessage:calendarSync.completed();calendarWindow.update();refresh();return 0;
+        case WM_TIMECHANGE:armReminder();calendarSync.changed();return 0;
+        case WM_POWERBROADCAST:if(w==PBT_APMRESUMEAUTOMATIC){armReminder();calendarSync.changed();}return TRUE;
+        case WM_MEASUREITEM: {
+            auto item=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
+            if(item->CtlType==ODT_COMBOBOX){item->itemHeight=px(34);return TRUE;}
+            if(item->CtlType==ODT_MENU){item->itemWidth=px(260);item->itemHeight=px(38);return TRUE;}
+            break; }
+        case WM_DRAWITEM: {
+            auto item=reinterpret_cast<DRAWITEMSTRUCT*>(l);
+            if(item->CtlType==ODT_COMBOBOX)drawReminder(*item);
+            else if(item->CtlType==ODT_MENU)drawMenu(*item);
+            else drawButton(*item);
+            return TRUE;}
         case WM_NOTIFY:return notify(reinterpret_cast<NMHDR*>(l));
         case WM_CONTEXTMENU:if(reinterpret_cast<HWND>(w)==list){contextMenu(l);return 0;}break;
         case WM_CTLCOLOREDIT: {
             HDC dc=reinterpret_cast<HDC>(w);SetTextColor(dc,palette.text);SetBkColor(dc,palette.surface);return reinterpret_cast<LRESULT>(surfaceBrush);}
+        case WM_CTLCOLORLISTBOX: { HDC dc=reinterpret_cast<HDC>(w);SetTextColor(dc,palette.text);SetBkColor(dc,palette.surface);return reinterpret_cast<LRESULT>(surfaceBrush); }
         case WM_CTLCOLORSTATIC: {
             HDC dc=reinterpret_cast<HDC>(w);SetTextColor(dc,reinterpret_cast<HWND>(l)==statusText&&failed?palette.danger:palette.muted);
             SetBkColor(dc,palette.canvas);return reinterpret_cast<LRESULT>(canvasBrush);}
@@ -635,7 +721,7 @@ struct MainWindow::Impl {
         case WM_ERASEBKGND:return 1;
         case WM_SETFOCUS:if(input)SetFocus(input);return 0;
         case WM_CLOSE:DestroyWindow(window);return 0;
-        case WM_DESTROY:KillTimer(window,1);KillTimer(window,2);PostQuitMessage(0);return 0;
+        case WM_DESTROY:KillTimer(window,1);KillTimer(window,2);KillTimer(window,CalendarSyncService::timerId);PostQuitMessage(0);return 0;
         }
         return DefWindowProcW(window,message,w,l);
     }
@@ -645,23 +731,23 @@ struct MainWindow::Impl {
         if(!self)return DefWindowProcW(hwnd,message,w,l);
         try{return self->dispatch(message,w,l);}
         catch(const std::exception& error){
-            if(message==WM_CREATE){MessageBoxW(hwnd,fromUtf8(error.what()).c_str(),L"Daylight could not start",MB_OK|MB_ICONERROR);return -1;}
+            if(message==WM_CREATE){ui::showMessage(hwnd,L"Tandone could not start",L"Could not open your tasks",fromUtf8(error.what()),true);return -1;}
             self->report(error);return 0;
         }
     }
 };
-MainWindow::MainWindow(TaskRepository& repository,std::wstring directory):impl_(new Impl(repository,std::move(directory))){}
+MainWindow::MainWindow(TaskRepository& repository,CalendarSyncRepository& calendarRepository,std::wstring directory):impl_(new Impl(repository,calendarRepository,std::move(directory))){}
 MainWindow::~MainWindow()=default;
 HWND MainWindow::create(HINSTANCE instance,int showCommand) {
     WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Impl::procedure;wc.hInstance=instance;
-    wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.hIconSm=wc.hIcon;wc.lpszClassName=L"Daylight.MainWindow";
-    if(!RegisterClassExW(&wc))throw std::runtime_error("Could not register the Daylight window.");
+    wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.hIconSm=wc.hIcon;wc.lpszClassName=L"Tandone.MainWindow";
+    if(!RegisterClassExW(&wc))throw std::runtime_error("Could not register the Tandone window.");
     HDC dc=GetDC(nullptr);int dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(nullptr,dc);
     int w=MulDiv(1100,dpi,96),h=MulDiv(770,dpi,96);
     RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);w=std::min(w,static_cast<int>(work.right-work.left));h=std::min(h,static_cast<int>(work.bottom-work.top));
-    HWND window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Daylight",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
+    HWND window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
         work.left+(work.right-work.left-w)/2,work.top+(work.bottom-work.top-h)/2,w,h,nullptr,nullptr,instance,impl_.get());
-    if(!window)throw std::runtime_error("Could not create the Daylight window.");
+    if(!window)throw std::runtime_error("Could not create the Tandone window.");
     ShowWindow(window,showCommand);UpdateWindow(window);SetFocus(impl_->input);return window;
 }
 bool MainWindow::translate(MSG& message) {

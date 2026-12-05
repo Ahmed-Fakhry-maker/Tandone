@@ -1,30 +1,32 @@
-# Daylight
+# Tandone
 
-A lightweight, offline task manager for Windows. A warm, quiet interface for getting the next thing done.
+A lightweight, offline task manager for Windows. **A little less to do.** An ink-blue sidebar, warm ivory workspace, coral actions, and mint checkmarks give your tasks a fresh home.
 
 ## Run
 
-Open `dist/Daylight/Daylight.exe`, or extract `dist/Daylight-Windows.zip` and open `Daylight.exe`. No browser, account, downloaded runtime, or administrator access is required. Windows 10 version 1607 or later, or Windows 11, is required. The included build is x86 and runs on x86/x64 Windows.
+Open `dist/Tandone/Tandone.exe`, or extract `dist/Tandone-Windows.zip` and open `Tandone.exe`. No browser, account, downloaded runtime, or administrator access is required. Windows 10 version 1607 or later, or Windows 11, is required. The included build is x86 and runs on x86/x64 Windows.
 
-Tasks are saved automatically to `%LOCALAPPDATA%\Daylight\tasks.db`. The About & shortcuts button shows the exact data folder. Close Daylight before copying `tasks.db` as a backup. Keep Windows updated: the app uses Windows' maintained SQLite component.
+Tasks are saved automatically to `%LOCALAPPDATA%\Daylight\tasks.db`. The About & shortcuts button shows the exact data folder. Close Tandone before copying `tasks.db` as a backup. Keep Windows updated: the app uses Windows' maintained SQLite component.
+
+Tandone is the new name for Daylight. The existing `Daylight` data folder stays in place so your saved tasks open automatically. Older USB folders using `daylight.portable` also remain supported; copy in `Tandone.exe` and launch it with the existing marker and `data/` folder together. Close the older app first.
 
 ### Run from a USB flash drive
 
-Extract **`dist/Daylight-Portable-Windows.zip`** to a folder on your flash drive and open `Daylight.exe`. Or copy the entire `dist/Daylight-Portable` folder to the drive. No installation or manual setup is needed. This edition includes `daylight.portable`, which makes the app save tasks in `data/tasks.db` beside the executable.
+Extract **`dist/Tandone-Portable-Windows.zip`** to a folder on your flash drive and open `Tandone.exe`. Or copy the entire `dist/Tandone-Portable` folder to the drive. No installation or manual setup is needed. This edition includes `tandone.portable`, which makes the app save tasks in `data/tasks.db` beside the executable.
 
-Keep `Daylight.exe`, `daylight.portable`, and the entire `data` folder together when moving between computers; changing the drive letter is fine. The drive must be writable. **Close Daylight before copying the folder or safely ejecting the drive.** Reminders work while the app is running on the current computer.
+Keep `Tandone.exe`, `tandone.portable`, and the entire `data` folder together when moving between computers; changing the drive letter is fine. The drive must be writable. **Close Tandone before copying the folder or safely ejecting the drive.** Reminders work while the app is running on the current computer.
 
-To bring existing tasks with you, close Daylight, create the portable folder's `data` subfolder, and copy your existing `%LOCALAPPDATA%\Daylight\tasks.db` into it before first launch. Do not overwrite a portable database containing tasks you want to keep. To update the portable app, replace `Daylight.exe` while it is closed and keep `data/` and `daylight.portable`.
+To bring existing tasks with you, close Tandone, create the portable folder's `data` subfolder, and copy your existing `%LOCALAPPDATA%\Daylight\tasks.db` into it before first launch. Do not overwrite a portable database containing tasks you want to keep. To update the portable app, replace `Tandone.exe` while it is closed and keep `data/` and `tandone.portable`.
 
-The normal `Daylight-Windows.zip` continues to use LocalAppData. You can also enable portable storage manually by creating an empty `daylight.portable` beside its executable **before launching it**. Neither release ZIP includes a database or test data.
+The normal `Tandone-Windows.zip` continues to use LocalAppData. You can also enable portable storage manually by creating an empty `tandone.portable` beside its executable **before launching it**. Neither release ZIP includes a database or test data.
 
 An explicit folder overrides both defaults:
 
 ```powershell
-& .\Daylight.exe --data-dir 'D:\My Tasks'
+& .\Tandone.exe --data-dir 'D:\My Tasks'
 ```
 
-The parent folder must already exist; Daylight creates the final folder if necessary. Changing the data folder opens a separate task database; it does not migrate existing tasks.
+The parent folder must already exist; Tandone creates the final folder if necessary. Changing the data folder opens a separate task database; it does not migrate existing tasks.
 
 ## Use
 
@@ -32,7 +34,7 @@ The parent folder must already exist; Daylight creates the final folder if neces
 - Click the checkbox or use Complete/Reopen. Star a task to mark it important.
 - Select a task and choose Edit, or double-click its title. Save with Enter or cancel with Escape.
 - Set an optional task date using its checkbox and calendar, then choose a time (24-hour hours and minutes). Add or edit a task to save its schedule; clear the date checkbox to remove it.
-- Choose No reminder, At task time, or 5/15/30 minutes, 1 hour, or 1 day before. Reminders show a native dialog and sound while Daylight is open, including minimized. Keep the app running to receive them on time; there is no background service or notification after exit. Missed reminders for unfinished tasks appear when Daylight next opens, one at a time. Dismiss with OK; the task stays unfinished. Delivered reminders are saved and do not repeat unless you change the schedule.
+- Choose No reminder, At task time, or 5/15/30 minutes, 1 hour, or 1 day before. Reminders show a native dialog and sound while Tandone is open, including minimized. Keep the app running to receive them on time; there is no background service or notification after exit. Missed reminders for unfinished tasks appear when Tandone next opens, one at a time. Dismiss with OK; the task stays unfinished. Delivered reminders are saved and do not repeat unless you change the schedule.
 - Task rows show their date, time, and reminder setting. Times use the Windows local time zone, are stored as UTC instants, and display in the current Windows time zone. Local times skipped by a daylight-saving change are rejected; repeated times use Windows' conversion choice. A reminder time already in the past appears shortly after saving.
 - Search matches literal text. `%`, `_`, quotes, HTML, Arabic, and emoji are treated as text. ASCII search is case insensitive; non-ASCII case folding is not provided by the Windows SQLite build.
 - Important contains unfinished starred tasks. Completed contains finished tasks. All tasks includes both.
@@ -53,6 +55,17 @@ The parent folder must already exist; Daylight creates the final folder if neces
 | Ctrl+Left / Ctrl+Right in the task list | Previous / next page |
 
 Text fields retain their standard Windows text undo behavior. Tab and Shift+Tab navigate the native controls.
+
+## Stopwatch
+
+Choose **Stopwatch** in the sidebar, or press **Ctrl+Shift+T**, to open an independent stopwatch window alongside your tasks.
+
+- Start, pause, resume, and reset with an hours/minutes/seconds/centiseconds display. Reset asks before clearing elapsed time and laps.
+- Record up to 1,000 laps, with individual lap times, cumulative split times, and best, slowest, and average lap statistics. History is paged in groups of 128.
+- Copy results to the clipboard or export a CSV snapshot. Keep on top pins the window above other apps.
+- In the stopwatch: **Space** starts/pauses/resumes, **L** records a lap, **R** resets, **Ctrl+C** copies, and **Ctrl+E** exports. Tab navigates controls; Enter activates the focused button.
+- **Escape** or closing the stopwatch window hides it; reopen it from the sidebar to continue. Timing continues while hidden or minimized and includes computer sleep. Paused time is excluded. Changing the Windows clock does not change elapsed time.
+- The session lasts while Tandone is running. Closing Tandone ends the stopwatch session; copy or export results before exiting.
 
 ## Build and test
 
@@ -80,7 +93,7 @@ ctest --test-dir build/cmake -C Release --output-on-failure
 
 The CMake path and other compilers are provided for development and have not been verified in this environment.
 
-Task databases upgrade automatically to schema version 2, preserving existing tasks. Older Daylight versions cannot open an upgraded database.
+Task databases upgrade automatically to schema version 2, preserving existing tasks. Older Tandone versions cannot open an upgraded database.
 
 ## Memory verification
 
@@ -88,12 +101,12 @@ The acceptance limit is **50,000,000 bytes of total process working set**, inclu
 
 To repeat the large-data check, use only the disposable development executable:
 
-1. Create `build/daylight.portable`, launch `build/Daylight.exe` once, then close it.
+1. Create `build/tandone.portable`, launch `build/Tandone.exe` once, then close it.
 2. Run `python tools/seed-benchmark.py` to add 10,000 clearly marked synthetic tasks to `build/data/tasks.db`.
-3. Launch `build/Daylight.exe` again and run:
+3. Launch `build/Tandone.exe` again and run:
 
 ```powershell
-$appProcess = Get-Process -Name Daylight
+$appProcess = Get-Process -Name Tandone
 .\tools/measure-memory.ps1 -ProcessId $appProcess.Id -Seconds 180
 ```
 

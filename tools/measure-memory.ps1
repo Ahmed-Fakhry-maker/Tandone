@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $appProcess = Get-Process -Id $ProcessId
-if ($appProcess.ProcessName -ne 'Daylight') { throw 'Select a running Daylight process.' }
+if ($appProcess.ProcessName -ne 'Tandone') { throw 'Select a running Tandone process.' }
 $started = [DateTime]::UtcNow
 $maxWorkingSet = 0L
 $maxPrivateBytes = 0L
@@ -15,7 +15,7 @@ $firstWorkingSet = 0L
 $initialCpu = $appProcess.TotalProcessorTime.TotalSeconds
 do {
     $appProcess.Refresh()
-    if ($appProcess.HasExited) { throw 'Daylight exited during measurement.' }
+    if ($appProcess.HasExited) { throw 'Tandone exited during measurement.' }
     if ($samples -eq 0) { $firstWorkingSet = $appProcess.WorkingSet64 }
     $maxWorkingSet = [Math]::Max($maxWorkingSet, $appProcess.WorkingSet64)
     $maxPrivateBytes = [Math]::Max($maxPrivateBytes, $appProcess.PrivateMemorySize64)
@@ -27,7 +27,7 @@ $appProcess.Refresh()
 $report = [ordered]@{
     measuredAtUtc = [DateTime]::UtcNow.ToString('o')
     processId = $ProcessId
-    executableSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../build/Daylight.exe') -Algorithm SHA256).Hash
+    executableSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../build/Tandone.exe') -Algorithm SHA256).Hash
     durationSeconds = [Math]::Round(([DateTime]::UtcNow - $started).TotalSeconds, 2)
     samples = $samples
     firstWorkingSetBytes = $firstWorkingSet

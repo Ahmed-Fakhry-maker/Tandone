@@ -1,6 +1,7 @@
 #include "platform/windows_util.h"
 #include "infrastructure/sqlite_repository.h"
 #include "presentation/window.h"
+#include "presentation/message_dialog.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <gdiplus.h>
@@ -13,7 +14,7 @@ std::wstring dataDirectory() {
     std::wstring directory;
     for(int i=1;i<argc;++i){
         if(std::wstring(argv[i])==L"--data-dir"&&i+1<argc)directory=argv[++i];
-        else {LocalFree(argv);throw std::runtime_error("Usage: Daylight.exe [--data-dir <existing-parent-folder/new-folder>]");}
+        else {LocalFree(argv);throw std::runtime_error("Usage: Tandone.exe [--data-dir <existing-parent-folder/new-folder>]");}
     }
     LocalFree(argv);
     if(directory.empty()) {
@@ -21,14 +22,17 @@ std::wstring dataDirectory() {
         DWORD length=GetModuleFileNameW(nullptr,executable,32768);
         if(length&&length<32768) {
             std::wstring folder(executable);folder=folder.substr(0,folder.find_last_of(L"\\/"));
-            DWORD marker=GetFileAttributesW((folder+L"\\daylight.portable").c_str());
-            if(marker!=INVALID_FILE_ATTRIBUTES&&!(marker&FILE_ATTRIBUTE_DIRECTORY))directory=folder+L"\\data";
+            DWORD marker=GetFileAttributesW((folder+L"\\tandone.portable").c_str());
+            DWORD legacyMarker=GetFileAttributesW((folder+L"\\daylight.portable").c_str());
+            if((marker!=INVALID_FILE_ATTRIBUTES&&!(marker&FILE_ATTRIBUTE_DIRECTORY))||
+               (legacyMarker!=INVALID_FILE_ATTRIBUTES&&!(legacyMarker&FILE_ATTRIBUTE_DIRECTORY)))directory=folder+L"\\data";
         }
     }
     if(directory.empty()) {
         wchar_t path[MAX_PATH]{};
         if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,path)))
             throw std::runtime_error("Could not find your local application data folder.");
+        // Stable storage identity: rebranding must not strand existing tasks.
         directory=std::wstring(path)+L"\\Daylight";
     }
     wchar_t absolute[32768]{};
@@ -46,7 +50,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int showCommand) {
     // Manifest provides DPI awareness; dynamic calls are unnecessary on older SDKs.
     INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES|ICC_DATE_CLASSES};InitCommonControlsEx(&controls);
     Gdiplus::GdiplusStartupInput startup;ULONG_PTR token=0;
-    if(Gdiplus::GdiplusStartup(&token,&startup,nullptr)!=Gdiplus::Ok){MessageBoxW(nullptr,L"Could not start Windows graphics.",L"Daylight",MB_OK|MB_ICONERROR);return 1;}
+    if(Gdiplus::GdiplusStartup(&token,&startup,nullptr)!=Gdiplus::Ok){MessageBoxW(nullptr,L"Could not start Windows graphics.",L"Tandone",MB_OK|MB_ICONERROR);return 1;}
     int result=0;
     try {
         std::wstring directory=dataDirectory();
@@ -60,10 +64,10 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int showCommand) {
         std::wstring name=L"Local\\Daylight.Data."+dayapp::number(hash);
         mutex.handle=CreateMutexW(nullptr,FALSE,name.c_str());
         if(!mutex.handle)throw std::runtime_error("Could not protect your task database from duplicate instances.");
-        if(GetLastError()==ERROR_ALREADY_EXISTS){MessageBoxW(nullptr,L"Daylight is already open for this data folder. Switch to the existing window.",L"Daylight is already open",MB_OK|MB_ICONINFORMATION);}
+        if(GetLastError()==ERROR_ALREADY_EXISTS){dayapp::ui::showMessage(nullptr,L"Tandone is already open",L"Your tasks are already open",L"Tandone is already open for this data folder. Switch to the existing window.");}
         else {
             dayapp::SqliteRepository repository(directory+L"\\tasks.db");
-            dayapp::MainWindow application(repository,directory);
+            dayapp::MainWindow application(repository,repository,directory);
             HWND window=application.create(instance,showCommand);
             MSG message{};BOOL next;
             while((next=GetMessageW(&message,nullptr,0,0))>0){
@@ -73,7 +77,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int showCommand) {
             if(next==-1)result=1;
         }
     } catch(const std::exception& error){
-        MessageBoxW(nullptr,dayapp::fromUtf8(error.what()).c_str(),L"Daylight could not start",MB_OK|MB_ICONERROR);result=1;
+        dayapp::ui::showMessage(nullptr,L"Tandone could not start",L"Could not open your tasks",dayapp::fromUtf8(error.what()),true);result=1;
     }
     Gdiplus::GdiplusShutdown(token);return result;
 }
