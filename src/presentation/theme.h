@@ -57,7 +57,7 @@ inline void label(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLOR
         flags | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old);
 }
-enum class Icon { Check, List, Star, Search, Plus, Trash, Pencil, Chevron, Info, Stopwatch, Calendar };
+enum class Icon { Check, List, Star, Search, Plus, Trash, Pencil, Chevron, Info, Stopwatch, Calendar, Power };
 inline void icon(HDC dc, Icon kind, float x, float y, float size, COLORREF foreground, bool solid = false) {
     using namespace Gdiplus;
     Graphics graphics(dc); graphics.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -65,6 +65,9 @@ inline void icon(HDC dc, Icon kind, float x, float y, float size, COLORREF foreg
     pen.SetStartCap(LineCapRound); pen.SetEndCap(LineCapRound); pen.SetLineJoin(LineJoinRound);
     auto line = [&](float x1, float y1, float x2, float y2) { graphics.DrawLine(&pen, x+x1*size, y+y1*size, x+x2*size, y+y2*size); };
     switch (kind) {
+    case Icon::Power:
+        graphics.DrawArc(&pen,x+size*.15f,y+size*.15f,size*.7f,size*.7f,-55.f,290.f);
+        line(.5f,.06f,.5f,.48f);break;
     case Icon::Calendar:
         graphics.DrawRectangle(&pen,x+size*.13f,y+size*.21f,size*.74f,size*.66f);
         line(.13f,.4f,.87f,.4f);line(.32f,.1f,.32f,.31f);line(.68f,.1f,.68f,.31f);

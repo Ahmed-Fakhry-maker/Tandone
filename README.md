@@ -67,6 +67,14 @@ Choose **Stopwatch** in the sidebar, or press **Ctrl+Shift+T**, to open an indep
 - **Escape** or closing the stopwatch window hides it; reopen it from the sidebar to continue. Timing continues while hidden or minimized and includes computer sleep. Paused time is excluded. Changing the Windows clock does not change elapsed time.
 - The session lasts while Tandone is running. Closing Tandone ends the stopwatch session; copy or export results before exiting.
 
+## Scheduled shutdown and restart
+
+Choose **Power schedule** in the sidebar, select **Shut down** or **Restart**, then choose any future date and time and click **Schedule shutdown** or **Schedule restart**. Times use the Windows local time zone and 24-hour hours/minutes. One power action can be scheduled at a time; cancel it before changing the action or time.
+
+Keep Tandone running; minimized is fine. Closing the power window or pressing Escape hides it and keeps the schedule active. Reopen it and choose **Cancel schedule** to cancel. Exiting Tandone cancels a pending schedule, including its Windows countdown; if Windows refuses cancellation, Tandone stays open and shows the error so you can retry. Schedules are session-only and are not restored after exit.
+
+Windows starts a warning countdown up to 60 seconds before the chosen time. Save your work first. Tandone does not force applications to close, so unsaved work can delay or block shutdown/restart. A missed time after sleep or a forward clock change is skipped rather than executed late. Sleeping during a countdown cancels it. The app does not wake the computer. Windows account policies must allow shutdown; permission errors appear in the scheduler. Local times skipped by daylight-saving changes are rejected; repeated times follow Windows' conversion choice.
+
 ## Build and test
 
 The checked build was produced with MinGW GCC 6.3.0 on Windows 10. A MinGW-w64 toolchain with `g++` and `windres` on PATH is recommended for ongoing development. No packages are downloaded by the build.

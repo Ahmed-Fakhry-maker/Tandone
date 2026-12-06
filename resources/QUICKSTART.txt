@@ -58,6 +58,19 @@ Reopen it from the sidebar. Timing includes computer sleep but excludes
 paused time. Up to 1,000 laps are kept, in pages of 128.
 Closing Tandone ends the session. Copy or export results before exiting.
 
+POWER SCHEDULE
+Open Power schedule in the sidebar. Select Shut down or Restart, choose a future
+date and time (local Windows time, 24-hour HH:mm), then click Schedule shutdown
+or Schedule restart. Reopen this window and click Cancel schedule to cancel.
+Cancel the current schedule before changing its action or time.
+
+Keep Tandone running; minimized is fine. Hiding the power window keeps the
+schedule. Exiting Tandone cancels it; schedules are not saved after exit.
+Windows warns up to 60 seconds before. Save your work: unsaved applications
+can delay or block the action. Missed times after sleep are skipped, and
+sleeping during a countdown cancels it. The app does not wake the computer.
+Your Windows account must have permission to shut down this computer.
+
 KEYBOARD
 Ctrl+N: new task       Ctrl+F: search       F2: edit selected task
 Space: complete/reopen selected task       Ctrl+S: toggle important

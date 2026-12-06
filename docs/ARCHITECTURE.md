@@ -43,6 +43,12 @@ Parameterized statements protect literal text. Unicode uses SQLite's UTF-16 inte
 
 Future schema changes must add explicit, transactional `user_version` migrations. Never replace an existing database during an upgrade. Migration tests should start from a previous schema and verify its data is retained.
 
+## Power scheduling
+
+`application/power_schedule.h` implements a session-only, one-shot scheduler using an injected `PowerGateway`. `presentation/power_window.cpp` provides the native date/time controls and a timer only while an action is pending. It reuses UTC/local conversion from `platform/task_time.h`, the shared palette, accessible native controls, and DPI scaling. No database migration or background worker is needed.
+
+`platform/power_control.cpp` checks and temporarily enables `SE_SHUTDOWN_NAME`, restores the previous privilege state, and reserves one scheduler per Windows session with a named mutex. Only the last 60 seconds are submitted to `InitiateSystemShutdownExW`, with forced application closing disabled. Pending times missed before submission are discarded. Cancellation calls `AbortSystemShutdownW` only for a countdown this instance successfully started; cancellation failure preserves ownership for retry. At the target time the scheduler releases ownership and reports that Windows received the request. User-initiated app exit cancels pending work before closing; normal Windows end-session handling does not abort its own shutdown. Fake-gateway tests exercise scheduling boundaries, one-shot delivery, cancellation failures, missed times, and permission failures without powering down the test computer.
+
 ## Keeping memory bounded
 
 - SQL reads are capped at 256 rows by the repository interface; the UI requests 128.

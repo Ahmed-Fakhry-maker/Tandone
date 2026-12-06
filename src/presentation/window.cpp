@@ -1,6 +1,7 @@
 #include "window.h"
 #include "stopwatch_window.h"
 #include "calendar_window.h"
+#include "power_window.h"
 #include "theme.h"
 #include "message_dialog.h"
 #include <uxtheme.h>
@@ -28,7 +29,7 @@ namespace {
 using namespace ui;
 enum Control { NavAll = 101, NavImportant, NavCompleted, About, Add, Cancel, Undo,
                Search = 201, Input, Tasks, Edit, Star, Remove, Complete, DueDate, DueTime, Reminder,
-               PreviousPage = 301, NextPage, OpenStopwatch, OpenCalendar };
+               PreviousPage = 301, NextPage, OpenStopwatch, OpenCalendar, OpenPower };
 enum Command { CompleteCommand = 401, StarCommand, EditCommand, DeleteCommand };
 const int reminderOffsets[] = {-1,0,5,15,30,60,1440};
 const wchar_t* reminderNames[] = {L"No reminder",L"At task time",L"5 minutes before",L"15 minutes before",L"30 minutes before",L"1 hour before",L"1 day before"};
@@ -56,8 +57,10 @@ struct MainWindow::Impl {
     CalendarSyncRepository& calendarRepository;
     std::vector<std::wstring> calendarStatuses;
     StopwatchWindow stopwatch;
+    PowerWindow powerWindow;
     HWND stopwatchButton = nullptr;
     HWND calendarButton = nullptr;
+    HWND powerButton = nullptr;
     std::wstring dataDirectory;
     HWND window = nullptr, input = nullptr, search = nullptr, list = nullptr;
     HWND navAll = nullptr, navImportant = nullptr, navCompleted = nullptr, about = nullptr;
@@ -97,7 +100,7 @@ struct MainWindow::Impl {
     }
     void createFonts() {
         destroyFonts(); normal=font(15); smallFont=font(12); title=font(29,FW_SEMIBOLD); bold=font(14,FW_SEMIBOLD); brand=font(22,FW_SEMIBOLD);
-        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, stopwatchButton, calendarButton, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
+        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, stopwatchButton, calendarButton, powerButton, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
             if (control) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(normal), TRUE);
         for (HWND control : {searchLabel, inputLabel, statusText, pageText, dueDateLabel, dueTimeLabel, reminderLabel, reminderHint}) if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(smallFont),TRUE);
         if(reminder) { SendMessageW(reminder,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(34)); SendMessageW(reminder,CB_SETITEMHEIGHT,0,px(34)); }
@@ -119,6 +122,7 @@ struct MainWindow::Impl {
         about=button(L"About & shortcuts",About);
         stopwatchButton=button(L"Stopwatch",OpenStopwatch);
         calendarButton=button(L"Google Calendar",OpenCalendar);
+        powerButton=button(L"Power schedule",OpenPower);
         searchLabel=CreateWindowExW(0,L"STATIC",L"Search tasks",WS_CHILD|WS_VISIBLE,0,0,0,0,window,nullptr,nullptr,nullptr);
         search=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Search),nullptr,nullptr);
         SendMessageW(search,EM_LIMITTEXT,240,0); SendMessageW(search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Find a task..."));
@@ -219,6 +223,7 @@ struct MainWindow::Impl {
         place(about,16,height-67,rail-32,36);
         place(stopwatchButton,16,323,rail-32,46);
         place(calendarButton,16,377,rail-32,46);
+        place(powerButton,16,431,rail-32,46);
         int searchWidth = std::min(230,content/2-15);
         place(searchLabel,right-searchWidth,32,searchWidth,18); place(search,right-searchWidth+38,67,searchWidth-54,24);
         place(inputLabel,mainX,136,content,18);
@@ -433,6 +438,7 @@ struct MainWindow::Impl {
         case PreviousPage:changePage(-1);break;case NextPage:changePage(1);break;
         case OpenStopwatch:stopwatch.show(window);break;
         case OpenCalendar:calendarWindow.show(window);break;
+        case OpenPower:powerWindow.show(window);break;
         }
     }
     void drawButton(const DRAWITEMSTRUCT& item) {
@@ -441,7 +447,7 @@ struct MainWindow::Impl {
         bool chosen=(id==NavAll&&query.filter==Filter::All)||(id==NavImportant&&query.filter==Filter::Important)||(id==NavCompleted&&query.filter==Filter::Completed);
         bool disabled=(item.itemState&ODS_DISABLED)!=0, pressed=(item.itemState&ODS_SELECTED)!=0;
         bool hot=hovered==item.hwndItem&&!disabled;
-        bool onRail=isNav||id==About||id==OpenStopwatch||id==OpenCalendar;
+        bool onRail=isNav||id==About||id==OpenStopwatch||id==OpenCalendar||id==OpenPower;
         COLORREF background=onRail?palette.rail:palette.canvas;
         COLORREF foreground=onRail?palette.railText:palette.text;
         fill(item.hDC,r,background);
@@ -472,10 +478,11 @@ struct MainWindow::Impl {
                 textRect.left+=px(21);
             }
             if(id==Remove&&!disabled) foreground=palette.danger;
-            if(id==OpenStopwatch||id==OpenCalendar) {
-                icon(item.hDC,id==OpenStopwatch?Icon::Stopwatch:Icon::Calendar,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
+            if(id==OpenStopwatch||id==OpenCalendar||id==OpenPower) {
+                icon(item.hDC,id==OpenStopwatch?Icon::Stopwatch:id==OpenCalendar?Icon::Calendar:Icon::Power,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
                 textRect.left=px(46);
                 if(id==OpenCalendar&&width<870)text=L"Calendar";
+                if(id==OpenPower&&width<870)text=L"Power";
                 label(item.hDC,text,textRect,normal,foreground);
             } else label(item.hDC,text,textRect,id==Add?bold:smallFont,foreground,DT_CENTER);
         }
@@ -645,6 +652,7 @@ struct MainWindow::Impl {
         return 0;
     }
     bool translate(MSG& message) {
+        if(powerWindow.translate(message))return true;
         if(calendarWindow.translate(message))return true;
         if(stopwatch.translate(message))return true;
         if(message.message!=WM_KEYDOWN)return false;
@@ -723,7 +731,7 @@ struct MainWindow::Impl {
         case WM_PAINT: { PAINTSTRUCT paintState{};HDC dc=BeginPaint(window,&paintState);paint(dc);EndPaint(window,&paintState);return 0;}
         case WM_ERASEBKGND:return 1;
         case WM_SETFOCUS:if(input)SetFocus(input);return 0;
-        case WM_CLOSE:DestroyWindow(window);return 0;
+        case WM_CLOSE:powerWindow.cancelForExit();DestroyWindow(window);return 0;
         case WM_DESTROY:KillTimer(window,1);KillTimer(window,2);KillTimer(window,CalendarSyncService::timerId);PostQuitMessage(0);return 0;
         }
         return DefWindowProcW(window,message,w,l);

@@ -1,5 +1,15 @@
 # Verification results
 
+## Power schedule — 6 December 2026
+
+The release build passed **105 core checks, 111 Calendar checks, and 32 power-scheduler checks**. The power checks use an injected fake OS gateway: past/current-time rejection, one pending schedule, Shutdown/Restart selection, final warning duration, one-shot submission, cancellation failures/retry, permission/start failures, missed deadlines, far-future dates, system-clock changes, and uptime-counter wrap. No real shutdown, restart, or Windows shutdown countdown was initiated during testing.
+
+Native UI inspection in an isolated portable data folder confirmed the sidebar entry, action-specific button captions, date/time fields, a one-hour-future restart schedule, disabled armed form, exact target-time status, and cancellation back to idle before OS submission. A review correction shortens the visible sidebar label to **Power** at compact widths while preserving the accessible name **Power schedule**; the compact capture was reviewed and the fix passed. Captures are under `.impeccable/review/power-*.jpg`. Real timed OS execution/cancellation, sleep/resume, high DPI, and high contrast remain unverified live.
+
+A final **8.26-second / 31-sample** small-workload check measured **16,830,464 bytes lifetime peak working set**, below 50,000,000 bytes. An earlier scheduler-interaction preview peaked at 17,305,600 bytes. These are focused feature checks, not a repeat of the large-task reference workload. Reports remain under ignored `build/power-final-memory.json` and `build/power-memory.json`.
+
+Both regular and portable packages were refreshed. Their executables match `build/Tandone.exe`, SHA-256 `649D70BDB3BA4D2C898D86144FB84051B75138D1F82F3B204747F8A83AF5F538`. The portable smoke check passed clean release contents, executable-relative storage, Unicode paths, unrelated working directory, task/schedule persistence after relocation, legacy marker compatibility, and database integrity. Power schedules themselves are session-only; the smoke check's persisted schedules refer to task dates/reminders.
+
 Verified on 5 December 2026, Africa/Cairo, on Windows 10 22H2 (build 19045), with a release x86 build produced by MinGW GCC 6.3.0.
 
 ## Google Calendar integration
