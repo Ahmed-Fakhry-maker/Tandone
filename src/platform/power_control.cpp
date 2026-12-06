@@ -48,24 +48,17 @@ void WindowsPowerGateway::prepare() {
 void WindowsPowerGateway::release() noexcept {
     if(reservation_) { ReleaseMutex(reservation_);CloseHandle(reservation_);reservation_=nullptr; }
 }
-void WindowsPowerGateway::start(PowerAction action,unsigned seconds) {
-    if(!reservation_||seconds==0||seconds>60)throw std::logic_error("Invalid power countdown.");
+void WindowsPowerGateway::start(PowerAction action) {
+    if(!reservation_)throw std::logic_error("Power scheduler is not reserved.");
     ShutdownPrivilege permission;
-    wchar_t message[]=L"Tandone power schedule. Save your work. To cancel, open Power schedule in Tandone and choose Cancel schedule.";
     // The supported OS exports this API, but older MinGW headers omit it.
     using InitiateFunction=BOOL (WINAPI*)(LPWSTR,LPWSTR,DWORD,BOOL,BOOL,DWORD);
     auto initiate=reinterpret_cast<InitiateFunction>(GetProcAddress(GetModuleHandleW(L"advapi32.dll"),"InitiateSystemShutdownExW"));
     if(!initiate)throw std::runtime_error("Windows shutdown scheduling is unavailable on this computer.");
-    // Do not force applications to close or discard unsaved work.
-    if(!initiate(nullptr,message,seconds,FALSE,action==PowerAction::Restart,
+    // Zero timeout suppresses the Windows warning. Force closes applications
+    // with unsaved work, as requested; submit only at the scheduled time.
+    if(!initiate(nullptr,nullptr,0,TRUE,action==PowerAction::Restart,
                                  SHTDN_REASON_MAJOR_APPLICATION|SHTDN_REASON_MINOR_OTHER|SHTDN_REASON_FLAG_PLANNED))
-        throw failure("Windows could not start the power countdown",GetLastError());
-}
-void WindowsPowerGateway::cancel() {
-    ShutdownPrivilege permission;
-    if(!AbortSystemShutdownW(nullptr)) {
-        DWORD error=GetLastError();
-        if(error!=ERROR_NO_SHUTDOWN_IN_PROGRESS)throw failure("Windows could not cancel the countdown. Keep Tandone open and try again",error);
-    }
+        throw failure("Windows could not start the power action",GetLastError());
 }
 }

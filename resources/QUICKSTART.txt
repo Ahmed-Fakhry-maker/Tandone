@@ -66,9 +66,11 @@ Cancel the current schedule before changing its action or time.
 
 Keep Tandone running; minimized is fine. Hiding the power window keeps the
 schedule. Exiting Tandone cancels it; schedules are not saved after exit.
-Windows warns up to 60 seconds before. Save your work: unsaved applications
-can delay or block the action. Missed times after sleep are skipped, and
-sleeping during a countdown cancels it. The app does not wake the computer.
+At the chosen time, applications close forcibly without a Windows warning or
+confirmation. Unsaved changes can be lost. Cancel in Tandone before execution;
+once Windows receives the action it cannot be canceled. Missed times before
+the final minute are skipped. Sleeping during the final minute cancels the
+schedule. The app does not wake the computer.
 Your Windows account must have permission to shut down this computer.
 
 KEYBOARD

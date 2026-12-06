@@ -77,7 +77,7 @@ struct PowerWindow::Impl {
         hint=control(L"STATIC",L"Windows local time. Keep Tandone open; minimized is fine.\r\n"
             L"Hiding this window keeps the schedule. Exiting Tandone cancels it.\r\n"
             L"Missed times are skipped. Save your work before the chosen time.\r\n"
-            L"Windows warns up to 60 seconds before the power action.",0);
+            L"Applications close forcibly at the chosen time, without a warning.",0);
         fonts();theme();update();
     }
     void layout() {
@@ -109,7 +109,7 @@ struct PowerWindow::Impl {
         if(windowText(scheduleButton)!=text)SetWindowTextW(scheduleButton,text);
         if(active&&!error) {
             std::wstring summary=(schedule.action()==PowerAction::Restart?L"Restart scheduled for ":L"Shutdown scheduled for ")+formattedTaskTime(schedule.due());
-            summary+=schedule.countingDown()?L"\r\nWindows countdown started. Cancel before the scheduled time.":L"\r\nYou can cancel this schedule at any time before it starts.";
+            summary+=L"\r\nYou can cancel this schedule at any time before it starts.";
             setStatus(summary);
         }
     }
@@ -136,7 +136,7 @@ struct PowerWindow::Impl {
             KillTimer(window,1);setStatus(L"Scheduled time was missed. No power action was started.\r\nChoose a new future date and time.");
         }
         else if(result==PowerTick::HandedToWindows) {
-            KillTimer(window,1);setStatus(L"Power action requested. Windows may wait for unsaved work.\r\nIf you canceled it in Windows, choose a new schedule here.");
+            KillTimer(window,1);setStatus(L"Power action requested. Windows is closing applications forcibly.");
         }
         update();
     }

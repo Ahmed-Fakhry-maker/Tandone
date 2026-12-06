@@ -9,7 +9,6 @@ public:
     ~WindowsPowerGateway() override;
     void prepare() override;
     void release() noexcept override;
-    void start(PowerAction action, unsigned seconds) override;
-    void cancel() override;
+    void start(PowerAction action) override;
 };
 }
