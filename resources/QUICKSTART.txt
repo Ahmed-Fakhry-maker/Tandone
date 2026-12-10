@@ -9,7 +9,7 @@ keep it important. Select a task to edit, complete, mark important, or delete it
 Undo restores the most recent task change during the current session.
 
 TASK TIMES & REMINDERS
-Check the optional task date, pick a date and time (24-hour HH:mm), then choose
+Check the optional task date, pick a date and time (24-hour HH:mm:ss), then choose
 a reminder: at task time, 5/15/30 minutes, 1 hour, or 1 day before. Save with
 Add task or Save. Edit any task to change these settings. Uncheck its date to
 remove the schedule, or select No reminder to keep the time without an alert.
@@ -46,6 +46,26 @@ Moving to another computer/Windows account requires sign-in again. Disconnect
 removes local sign-in and attempts revocation; published events remain.
 Use Sync now to retry errors or explicitly republish a remotely deleted event.
 Google Desktop OAuth setup: https://developers.google.com/identity/protocols/oauth2/native-app
+
+BUILT-IN CALENDAR
+Open Calendar in the sidebar for parallel Gregorian and Hijri month views and a
+Google-synchronized clock. No account or personal calendar is needed. The date
+grids work offline. Click a day in either calendar to select the same day in both.
+Previous/Next browses months; arrow keys on a day move by a day or week.
+Enter a Gregorian date as YYYY-MM-DD and an exact 24-hour time as HH:mm:ss.
+Use for task fills the current composer; add or save the task to keep it.
+Now uses Google time when available. Today and the UTC offset appear in the
+header, separately from your selected task date. Close leaves the composer unchanged.
+The Hijri view uses Umm al-Qura data, available from 1900-04-30 to 2077-11-16.
+Dates outside this range stay Gregorian; no civil Hijri dates are substituted.
+Google Public NTP (time.google.com, UDP 123) synchronizes the clock when opened
+and every five minutes while visible. Sync Google retries. If NTP is blocked,
+Google HTTPS time can be used at lower precision than NTP. Status
+identifies the source, offline retention, or computer-time fallback. No Google
+sign-in or Windows time change is needed. Obour uses Cairo time: keep the Windows
+time zone set to Cairo. Task dates support 1971-01-01 through 2999-12-31.
+Task reminders still use Windows system time; keep it synchronized as well.
+Reminders require Tandone to stay open, and Windows scheduling can delay delivery.
 
 STOPWATCH
 Open Stopwatch in the sidebar or press Ctrl+Shift+T. Start, pause, resume,

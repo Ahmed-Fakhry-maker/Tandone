@@ -1,5 +1,27 @@
 # Verification results
 
+## Umm al-Qura and Google clock correction — 10 December 2026
+
+The Hijri view now uses bundled `UmAlQuraCalendar` month lengths for 1318–1500 AH (1900-04-30 through 2077-11-16). Tests cover **64,850 supported Umm al-Qura dates**, **4,392 month-boundary references generated independently by .NET**, and **375,835 Gregorian task dates**. Out-of-range Hijri dates are explicitly unavailable; the former civil formula is not used as a fallback. The reference confirms 2026-12-10 = 1448-07-01.
+
+The Google clock passed **17 deterministic checks** for packet correlation, server synchronization/stratum, timestamp validity, processing/network delay, era rollover, elapsed-time anchoring, signed UTC offsets and local-date rollover. **107 core, 111 Calendar, and 34 fake-OS power checks** also passed. No real shutdown/restart was triggered.
+
+The live `build/clock_tests.exe --live` check succeeded through **Google Public NTP**, displaying Cairo's UTC+02:00 offset. An independent Python NTP query and Google's HTTPS Date header agreed within one second, and differed substantially from the computer's clock. This confirms why an OS-only clock/date was insufficient here. The app now derives the live clock, today's two dates and Now selection from one Google-based timestamp, advances it with an elapsed-time clock, and clearly distinguishes lower-precision Google HTTPS or computer-time fallback. Network access in the live probes required execution outside the network-restricted development sandbox. No task content or credentials were sent.
+
+Native screenshot validation of this correction remains unavailable: the desktop helper reported a minimized test window, then detected concurrent user input when restoring it. No further desktop input was attempted. Earlier captures do not certify the new source-status text or the scrolling correction. Test folders remain isolated under ignored `build/`. Calendar Google synchronization does not change Windows time or the existing Windows-based task-reminder scheduler.
+
+## Built-in Gregorian / Islamic civil calendar — 10 December 2026
+
+The release compiler built the offline calendar and both regular/portable packages. **375,835 paired dates (1971–2999)** passed Gregorian/Hijri round-trip and valid-date checks, alongside civil epoch/new-year anchors, leap-cycle checks, strict ISO input validation, **107 core checks, 111 Calendar checks, and 34 power-scheduler checks**. Core checks cover second precision in local/UTC conversion, fixed Gregorian/24-hour display, and persistence after reopening SQLite. The power UI explicitly retains minute-level scheduling.
+
+Native inspection in isolated portable folders confirmed the live clock, parallel month grids, corresponding Gregorian/Hijri day selection, corrected accessible Gregorian field label, and transfer into the task composer. A task saved through the UI retained **19:58:15** in both its row and SQLite. Synthetic data stays under ignored `build/calendar-review/` and `build/calendar-smoke/`.
+
+The finish review identified short/scaled-window overlap. The final source uses a native vertical scrollbar below 654 logical client pixels, scrolls all content and actions together, and brings keyboard-focused controls into view. The default-size captures are in `build/calendar-review/*-windows.png`; the scrolling correction and high DPI/high contrast still need live visual verification. Further desktop input was stopped when the capture helper returned an unrelated foreground browser instead of the test app. No claim is made for that invalid capture or for the interrupted keyboard-only test.
+
+A focused **5.24-second / 19-sample** check before the scrolling correction measured **16,691,200 bytes lifetime peak working set**. This is a small-workload feature check, not the large-data reference workload or a measurement of the final scrolling build. The report is `build/calendar-review/memory.json`.
+
+Final regular and portable executables match `build/Tandone.exe`, SHA-256 `E6EE970E235387EC94FC90E5039E0426B972FF017CEDFE2766F00D8109F66904`. No live Google mutation or real power action was performed for this change.
+
 ## Power schedule — 6 December 2026
 
 The forced, silent power-action release build passed **105 core checks, 111 Calendar checks, and 34 power-scheduler checks**. The power checks use an injected fake OS gateway: past/current-time rejection, one pending schedule, Shutdown/Restart selection, silent final-minute waiting, no early OS submission, exact-deadline execution, one-shot submission, cancellation before execution, permission/start failures, missed deadlines, far-future dates, system-clock changes, and uptime-counter wrap. The Windows adapter now submits a null message, zero timeout, and forced application closing at execution. No real shutdown, restart, or Windows shutdown countdown was initiated during testing; the forced OS action remains unverified live.

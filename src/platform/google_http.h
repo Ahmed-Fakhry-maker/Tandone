@@ -3,6 +3,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <cstdint>
 
 namespace dayapp {
 struct GoogleHttpResponse {
@@ -10,6 +11,7 @@ struct GoogleHttpResponse {
     std::string body;
     std::wstring etag;
     int retryAfter=0;
+    std::int64_t serverTimeMilliseconds=0;
 };
 class GoogleHttp {
     struct Impl;

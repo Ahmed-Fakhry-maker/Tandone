@@ -10,6 +10,7 @@ A small, offline Windows task manager. The primary interaction is capturing a ta
 - Optional task dates/times and per-task reminders at the task time or with a chosen lead time. Persist schedules and delivery state; suppress reminders for completed/deleted tasks and catch missed reminders on next launch.
 - Modular code so future features do not couple storage, business rules, and drawing.
 - Local tasks require no account or network. No embedded browser engine or runtime installer.
+- A built-in calendar with parallel Gregorian and Umm al-Qura Hijri month views, synchronized day selection, an explicit live today display, a Google-synchronized clock, and task-time entry through seconds. Calendar grids work offline and independently of Windows calendar preferences. Google clock synchronization shows its source/status and does not change Windows time.
 - Optional one-way publishing to an app-created Google Calendar, using task times and reminder lead times. Explicit connection/publishing opt-in, durable offline retries, safe Undo/deletion reconciliation, and Windows-protected sign-in.
 - A ready-to-run USB portable ZIP that keeps tasks beside the executable and survives folder or drive-letter changes. Close the app before moving its folder or ejecting the drive.
 

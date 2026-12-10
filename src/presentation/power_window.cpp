@@ -122,7 +122,7 @@ struct PowerWindow::Impl {
         SYSTEMTIME day{},clock{};
         if(DateTime_GetSystemtime(date,&day)!=GDT_VALID||DateTime_GetSystemtime(time,&clock)!=GDT_VALID)
             throw std::invalid_argument("Choose a valid date and time.");
-        day.wHour=clock.wHour;day.wMinute=clock.wMinute;
+        day.wHour=clock.wHour;day.wMinute=clock.wMinute;day.wSecond=0;
         auto due=taskTimeFromLocal(day);
         if(!SetTimer(window,1,250,nullptr))throw std::runtime_error("Could not start the scheduler. Try again.");
         try { schedule.schedule(SendMessageW(action,CB_GETCURSEL,0,0)==1?PowerAction::Restart:PowerAction::Shutdown,due,currentTime()); }

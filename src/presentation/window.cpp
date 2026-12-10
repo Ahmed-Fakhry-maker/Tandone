@@ -1,6 +1,7 @@
 #include "window.h"
 #include "stopwatch_window.h"
 #include "calendar_window.h"
+#include "local_calendar_window.h"
 #include "power_window.h"
 #include "theme.h"
 #include "message_dialog.h"
@@ -29,7 +30,7 @@ namespace {
 using namespace ui;
 enum Control { NavAll = 101, NavImportant, NavCompleted, About, Add, Cancel, Undo,
                Search = 201, Input, Tasks, Edit, Star, Remove, Complete, DueDate, DueTime, Reminder,
-               PreviousPage = 301, NextPage, OpenStopwatch, OpenCalendar, OpenPower };
+               PreviousPage = 301, NextPage, OpenStopwatch, OpenCalendar, OpenPower, OpenLocalCalendar };
 enum Command { CompleteCommand = 401, StarCommand, EditCommand, DeleteCommand };
 const int reminderOffsets[] = {-1,0,5,15,30,60,1440};
 const wchar_t* reminderNames[] = {L"No reminder",L"At task time",L"5 minutes before",L"15 minutes before",L"30 minutes before",L"1 hour before",L"1 day before"};
@@ -54,12 +55,14 @@ struct MainWindow::Impl {
     TaskService service;
     CalendarSyncService calendarSync;
     CalendarWindow calendarWindow;
+    LocalCalendarWindow localCalendar;
     CalendarSyncRepository& calendarRepository;
     std::vector<std::wstring> calendarStatuses;
     StopwatchWindow stopwatch;
     PowerWindow powerWindow;
     HWND stopwatchButton = nullptr;
     HWND calendarButton = nullptr;
+    HWND localCalendarButton = nullptr;
     HWND powerButton = nullptr;
     std::wstring dataDirectory;
     HWND window = nullptr, input = nullptr, search = nullptr, list = nullptr;
@@ -100,7 +103,7 @@ struct MainWindow::Impl {
     }
     void createFonts() {
         destroyFonts(); normal=font(15); smallFont=font(12); title=font(29,FW_SEMIBOLD); bold=font(14,FW_SEMIBOLD); brand=font(22,FW_SEMIBOLD);
-        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, stopwatchButton, calendarButton, powerButton, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
+        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, stopwatchButton, calendarButton, localCalendarButton, powerButton, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
             if (control) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(normal), TRUE);
         for (HWND control : {searchLabel, inputLabel, statusText, pageText, dueDateLabel, dueTimeLabel, reminderLabel, reminderHint}) if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(smallFont),TRUE);
         if(reminder) { SendMessageW(reminder,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(34)); SendMessageW(reminder,CB_SETITEMHEIGHT,0,px(34)); }
@@ -122,6 +125,7 @@ struct MainWindow::Impl {
         about=button(L"About & shortcuts",About);
         stopwatchButton=button(L"Stopwatch",OpenStopwatch);
         calendarButton=button(L"Google Calendar",OpenCalendar);
+        localCalendarButton=button(L"Calendar",OpenLocalCalendar);
         powerButton=button(L"Power schedule",OpenPower);
         searchLabel=CreateWindowExW(0,L"STATIC",L"Search tasks",WS_CHILD|WS_VISIBLE,0,0,0,0,window,nullptr,nullptr,nullptr);
         search=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Search),nullptr,nullptr);
@@ -136,11 +140,12 @@ struct MainWindow::Impl {
         SYSTEMTIME range[2]{}; range[0].wYear=1971; range[0].wMonth=1; range[0].wDay=1;
         range[1].wYear=2999; range[1].wMonth=12; range[1].wDay=31;
         DateTime_SetRange(dueDate,GDTR_MIN|GDTR_MAX,range);
+        SendMessageA(dueDate,DTM_SETFORMATA,0,reinterpret_cast<LPARAM>("yyyy-MM-dd"));
         dueTimeLabel=fieldLabel(L"Time");
         dueTime=CreateWindowExW(0,DATETIMEPICK_CLASSW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|DTS_TIMEFORMAT|DTS_UPDOWN,0,0,0,0,window,reinterpret_cast<HMENU>(DueTime),nullptr,nullptr);
         // Older MinGW headers misdefine DTM_SETFORMATW. The ANSI message also
-        // works on Unicode controls and keeps the input to hours and minutes.
-        SendMessageA(dueTime,DTM_SETFORMATA,0,reinterpret_cast<LPARAM>("HH:mm"));
+        // works on Unicode controls and provides an exact 24-hour time.
+        SendMessageA(dueTime,DTM_SETFORMATA,0,reinterpret_cast<LPARAM>("HH:mm:ss"));
         reminderLabel=fieldLabel(L"Reminder");
         reminder=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS|WS_VSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Reminder),nullptr,nullptr);
         for (const wchar_t* name : reminderNames) SendMessageW(reminder,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
@@ -222,8 +227,9 @@ struct MainWindow::Impl {
         place(navAll,16,145,rail-32,46); place(navImportant,16,199,rail-32,46); place(navCompleted,16,253,rail-32,46);
         place(about,16,height-67,rail-32,36);
         place(stopwatchButton,16,323,rail-32,46);
-        place(calendarButton,16,377,rail-32,46);
-        place(powerButton,16,431,rail-32,46);
+        place(localCalendarButton,16,377,rail-32,46);
+        place(calendarButton,16,431,rail-32,46);
+        place(powerButton,16,485,rail-32,46);
         int searchWidth = std::min(230,content/2-15);
         place(searchLabel,right-searchWidth,32,searchWidth,18); place(search,right-searchWidth+38,67,searchWidth-54,24);
         place(inputLabel,mainX,136,content,18);
@@ -231,9 +237,9 @@ struct MainWindow::Impl {
         place(input,mainX+18,178,content-actionWidth-48,28);
         place(add,right-(editingId?159:116),171,editingId?82:108,43);
         place(cancel,right-71,171,71,43); ShowWindow(cancel,editingId?SW_SHOW:SW_HIDE);
-        int dateWidth=std::min(190,content-302), timeX=mainX+dateWidth+12, reminderX=timeX+112;
+        int dateWidth=std::min(190,content-322), timeX=mainX+dateWidth+12, reminderX=timeX+132;
         place(dueDateLabel,mainX,230,dateWidth,18); place(dueDate,mainX+8,257,dateWidth-16,24);
-        place(dueTimeLabel,timeX,230,100,18); place(dueTime,timeX+8,257,84,24);
+        place(dueTimeLabel,timeX,230,120,18); place(dueTime,timeX+8,257,104,24);
         place(reminderLabel,reminderX,230,right-reminderX,18); place(reminder,reminderX,251,right-reminderX,250);
         place(reminderHint,mainX,295,content,18);
         place(list,mainX, listTop,content,height-listTop-114);
@@ -361,7 +367,7 @@ struct MainWindow::Impl {
         SYSTEMTIME date{}, time{}; std::int64_t dueAt=0; int minutes=-1;
         if (DateTime_GetSystemtime(dueDate,&date)==GDT_VALID) {
             if (DateTime_GetSystemtime(dueTime,&time)!=GDT_VALID) throw std::invalid_argument("Choose a task time.");
-            date.wHour=time.wHour; date.wMinute=time.wMinute; dueAt=taskTimeFromLocal(date);
+            date.wHour=time.wHour; date.wMinute=time.wMinute; date.wSecond=time.wSecond; dueAt=taskTimeFromLocal(date);
             int choice=static_cast<int>(SendMessageW(reminder,CB_GETCURSEL,0,0));
             minutes=choice>=0&&choice<7?reminderOffsets[choice]:-1;
         }
@@ -438,6 +444,16 @@ struct MainWindow::Impl {
         case PreviousPage:changePage(-1);break;case NextPage:changePage(1);break;
         case OpenStopwatch:stopwatch.show(window);break;
         case OpenCalendar:calendarWindow.show(window);break;
+        case OpenLocalCalendar:{
+            SYSTEMTIME initial{},time{};
+            bool useCurrentTime=DateTime_GetSystemtime(dueDate,&initial)!=GDT_VALID;
+            if(useCurrentTime)GetLocalTime(&initial);
+            else if(DateTime_GetSystemtime(dueTime,&time)==GDT_VALID){initial.wHour=time.wHour;initial.wMinute=time.wMinute;initial.wSecond=time.wSecond;}
+            localCalendar.show(window,initial,[this](SYSTEMTIME value){
+                DateTime_SetSystemtime(dueDate,GDT_VALID,&value);DateTime_SetSystemtime(dueTime,GDT_VALID,&value);
+                updateScheduleControls();notice(L"Date and exact time selected. Add or save the task to keep them.");
+                SetForegroundWindow(window);SetFocus(input);
+            },useCurrentTime);break;}
         case OpenPower:powerWindow.show(window);break;
         }
     }
@@ -447,7 +463,7 @@ struct MainWindow::Impl {
         bool chosen=(id==NavAll&&query.filter==Filter::All)||(id==NavImportant&&query.filter==Filter::Important)||(id==NavCompleted&&query.filter==Filter::Completed);
         bool disabled=(item.itemState&ODS_DISABLED)!=0, pressed=(item.itemState&ODS_SELECTED)!=0;
         bool hot=hovered==item.hwndItem&&!disabled;
-        bool onRail=isNav||id==About||id==OpenStopwatch||id==OpenCalendar||id==OpenPower;
+        bool onRail=isNav||id==About||id==OpenStopwatch||id==OpenCalendar||id==OpenLocalCalendar||id==OpenPower;
         COLORREF background=onRail?palette.rail:palette.canvas;
         COLORREF foreground=onRail?palette.railText:palette.text;
         fill(item.hDC,r,background);
@@ -478,10 +494,10 @@ struct MainWindow::Impl {
                 textRect.left+=px(21);
             }
             if(id==Remove&&!disabled) foreground=palette.danger;
-            if(id==OpenStopwatch||id==OpenCalendar||id==OpenPower) {
-                icon(item.hDC,id==OpenStopwatch?Icon::Stopwatch:id==OpenCalendar?Icon::Calendar:Icon::Power,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
+            if(id==OpenStopwatch||id==OpenCalendar||id==OpenLocalCalendar||id==OpenPower) {
+                icon(item.hDC,id==OpenStopwatch?Icon::Stopwatch:(id==OpenCalendar||id==OpenLocalCalendar)?Icon::Calendar:Icon::Power,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
                 textRect.left=px(46);
-                if(id==OpenCalendar&&width<870)text=L"Calendar";
+                if(id==OpenCalendar&&width<870)text=L"Google sync";
                 if(id==OpenPower&&width<870)text=L"Power";
                 label(item.hDC,text,textRect,normal,foreground);
             } else label(item.hDC,text,textRect,id==Add?bold:smallFont,foreground,DT_CENTER);
@@ -529,7 +545,7 @@ struct MainWindow::Impl {
         label(dc,L"Tandone",rect(70,35,rail-78,36),brand,palette.railText);
         label(dc,L"A little less to do.",rect(24,83,rail-40,22),smallFont,palette.railMuted);
         fill(dc,rect(24,122,rail-48,1),palette.railSelected);
-        if(height>620) {
+        if(height>690) {
             label(dc,L"One thing at a time.",rect(28,height-138,rail-48,22),bold,palette.railText);
             label(dc,L"Each tick is a little lighter.",rect(28,height-111,rail-48,20),smallFont,palette.railMuted);
         }
@@ -540,9 +556,9 @@ struct MainWindow::Impl {
         RECT searchBox=rect(width-36-searchWidth,57,searchWidth,44);rounded(dc,searchBox,static_cast<float>(px(9)),palette.surface,GetFocus()==search?palette.accent:palette.line);
         icon(dc,Icon::Search,static_cast<float>(searchBox.left+px(12)),static_cast<float>(searchBox.top+px(13)),static_cast<float>(px(18)),palette.muted);
         rounded(dc,rect(mainX,165,width-mainX-36,55),static_cast<float>(px(11)),palette.surface,GetFocus()==input?palette.accent:palette.line);
-        int dateWidth=std::min(190,width-36-mainX-302), timeX=mainX+dateWidth+12;
+        int dateWidth=std::min(190,width-36-mainX-322), timeX=mainX+dateWidth+12;
         rounded(dc,rect(mainX,251,dateWidth,36),static_cast<float>(px(9)),palette.surface,GetFocus()==dueDate?palette.accent:palette.line);
-        rounded(dc,rect(timeX,251,100,36),static_cast<float>(px(9)),IsWindowEnabled(dueTime)?palette.surface:palette.disabledSurface,GetFocus()==dueTime?palette.accent:palette.line);
+        rounded(dc,rect(timeX,251,120,36),static_cast<float>(px(9)),IsWindowEnabled(dueTime)?palette.surface:palette.disabledSurface,GetFocus()==dueTime?palette.accent:palette.line);
         label(dc,editingId?L"Enter to save  /  Escape to cancel":L"Enter to add  /  F2 to edit  /  Space to complete",rect(mainX+2,317,width-mainX-40,22),smallFont,palette.muted);
         std::wstring countText=dayapp::number(total)+(total==1?L" task":L" tasks");
         if(!query.search.empty())countText+=L" found";
@@ -619,6 +635,7 @@ struct MainWindow::Impl {
     }
     LRESULT notify(NMHDR* header) {
         if(header->hwndFrom==dueDate && header->code==DTN_DATETIMECHANGE) { updateScheduleControls(); return 0; }
+        if(header->hwndFrom==dueDate && header->code==DTN_DROPDOWN) { SendMessageW(reinterpret_cast<HWND>(DateTime_GetMonthCal(dueDate)),0x1000+28,CAL_GREGORIAN,0); return 0; } // MCM_SETCALID (older MinGW headers)
         if(header->hwndFrom!=list)return 0;
         switch(header->code) {
         case LVN_GETDISPINFOW: {
@@ -652,6 +669,7 @@ struct MainWindow::Impl {
         return 0;
     }
     bool translate(MSG& message) {
+        if(localCalendar.translate(message))return true;
         if(powerWindow.translate(message))return true;
         if(calendarWindow.translate(message))return true;
         if(stopwatch.translate(message))return true;

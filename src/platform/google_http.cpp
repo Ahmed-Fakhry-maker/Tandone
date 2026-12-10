@@ -73,6 +73,15 @@ GoogleHttpResponse GoogleHttp::request(const std::wstring& host,const std::wstri
     if(!impl_->headers(r.handle,19|0x20000000,nullptr,&status,&size,nullptr))throw std::runtime_error("Invalid HTTP response from Google.");
     result.status=status;
     wchar_t header[512]{};size=sizeof(header);
+    if(impl_->headers(r.handle,65535,L"Date",header,&size,nullptr)) {
+        auto parse=reinterpret_cast<BOOL(WINAPI*)(LPCWSTR,SYSTEMTIME*)>(GetProcAddress(impl_->library,"WinHttpTimeToSystemTime"));
+        SYSTEMTIME utc{};FILETIME value{};
+        if(parse&&parse(header,&utc)&&SystemTimeToFileTime(&utc,&value)) {
+            ULARGE_INTEGER ticks{};ticks.LowPart=value.dwLowDateTime;ticks.HighPart=value.dwHighDateTime;
+            result.serverTimeMilliseconds=static_cast<std::int64_t>(ticks.QuadPart/10000)-11644473600000LL;
+        }
+    }
+    size=sizeof(header);
     if(impl_->headers(r.handle,65535,L"ETag",header,&size,nullptr))result.etag=header;
     size=sizeof(header);
     if(impl_->headers(r.handle,65535,L"Retry-After",header,&size,nullptr)) {

@@ -33,9 +33,9 @@ The parent folder must already exist; Tandone creates the final folder if necess
 - Type a task and press Enter. Names can contain up to 240 UTF-16 code units.
 - Click the checkbox or use Complete/Reopen. Star a task to mark it important.
 - Select a task and choose Edit, or double-click its title. Save with Enter or cancel with Escape.
-- Set an optional task date using its checkbox and calendar, then choose a time (24-hour hours and minutes). Add or edit a task to save its schedule; clear the date checkbox to remove it.
+- Set an optional Gregorian task date using its checkbox and calendar, then choose an exact time (24-hour hours, minutes, and seconds). Add or edit a task to save its schedule; clear the date checkbox to remove it.
 - Choose No reminder, At task time, or 5/15/30 minutes, 1 hour, or 1 day before. Reminders show a native dialog and sound while Tandone is open, including minimized. Keep the app running to receive them on time; there is no background service or notification after exit. Missed reminders for unfinished tasks appear when Tandone next opens, one at a time. Dismiss with OK; the task stays unfinished. Delivered reminders are saved and do not repeat unless you change the schedule.
-- Task rows show their date, time, and reminder setting. Times use the Windows local time zone, are stored as UTC instants, and display in the current Windows time zone. Local times skipped by a daylight-saving change are rejected; repeated times use Windows' conversion choice. A reminder time already in the past appears shortly after saving.
+- Task rows show their Gregorian date (YYYY-MM-DD), exact 24-hour time, and reminder setting. Times use the Windows local time zone, are stored as UTC instants, and display in the current Windows time zone. Local times skipped by a daylight-saving change are rejected; repeated times use Windows' conversion choice. A reminder time already in the past appears shortly after saving.
 - Search matches literal text. `%`, `_`, quotes, HTML, Arabic, and emoji are treated as text. ASCII search is case insensitive; non-ASCII case folding is not provided by the Windows SQLite build.
 - Important contains unfinished starred tasks. Completed contains finished tasks. All tasks includes both.
 - Delete offers one-step Undo. Undo is available for the most recent successful task change in the current session; it is not retained after closing the app.
@@ -55,6 +55,16 @@ The parent folder must already exist; Tandone creates the final folder if necess
 | Ctrl+Left / Ctrl+Right in the task list | Previous / next page |
 
 Text fields retain their standard Windows text undo behavior. Tab and Shift+Tab navigate the native controls.
+
+## Built-in Gregorian and Hijri calendar
+
+Choose **Calendar** in the sidebar to open parallel Gregorian and **Umm al-Qura** month views and a live clock showing seconds. The date grids work offline without a personal calendar or account. The header always identifies today's Gregorian and Hijri dates separately from the selected task date, and shows the local UTC offset. Obour uses the Cairo time zone; keep Windows set to Cairo for local task-time conversion.
+
+Select a day in either view to highlight its corresponding Gregorian and Hijri dates. Browse each calendar with Previous/Next; use arrow keys on a day to move by a day or week. Type a Gregorian date as **YYYY-MM-DD** to jump to another year. Set the exact **HH:mm:ss** time, then choose **Use for task** to fill the current task composer. Add or save the task to keep the schedule. **Now** uses the Google-synchronized clock when available. Closing the window leaves the composer unchanged. Short windows scroll, including the actions; focused fields and buttons scroll into view.
+
+Umm al-Qura uses bundled month data for **1900-04-30 through 2077-11-16** (1318–1500 AH), verified against Microsoft's `UmAlQuraCalendar`. Gregorian task scheduling remains available through 2999; outside the supported Hijri range, the app explicitly shows that Umm al-Qura is unavailable. It does not substitute Islamic civil dates. Calendar days change at local midnight.
+
+The clock automatically contacts **Google Public NTP (`time.google.com`, UDP 123)** when the calendar opens and every five minutes while visible. **Sync Google** retries immediately. If NTP is blocked, the clock can use Google's HTTPS response time, labeled as lower precision: HTTPS timestamps have one-second resolution, and network latency affects accuracy. Status text identifies successful Google synchronization, a retained earlier Google sample while offline, or computer-time fallback when no Google sample is available. The app does not change Windows time or require Google sign-in. Task reminders continue to use Windows system time; keep Windows time synchronized too. Second precision in task storage does not guarantee exact notification delivery.
 
 ## Stopwatch
 

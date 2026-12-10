@@ -217,10 +217,15 @@ int main() {
         TemporaryDatabase newer;
         fixture(newer.path,"PRAGMA user_version=4;");
         rejects([&] { SqliteRepository unsupported(newer.path); }, "Reject newer unsupported database versions");
-        SYSTEMTIME local{}; local.wYear=2045; local.wMonth=1; local.wDay=15; local.wHour=9; local.wMinute=30;
+        SYSTEMTIME local{}; local.wYear=2045; local.wMonth=1; local.wDay=15; local.wHour=9; local.wMinute=30; local.wSecond=47;
         auto future=taskTimeFromLocal(local); auto roundTrip=localTaskTime(future);
         expect(roundTrip.wYear==2045 && roundTrip.wMonth==1 && roundTrip.wDay==15 && roundTrip.wHour==9 && roundTrip.wMinute==30, "Local task times round-trip beyond 2038 on x86");
-        expect(!formattedTaskTime(future).empty(), "Scheduled time has a localized display");
+        expect(roundTrip.wSecond==47,"Exact task time retains seconds");
+        expect(formattedTaskTime(future)==L"2045-01-15  09:30:47", "Task display uses fixed Gregorian and 24-hour time");
+        {
+            SqliteRepository exact(legacy.path);TaskService tasks(exact);tasks.edit(42,L"Exact time",future,0);
+        }
+        { SqliteRepository exact(legacy.path);expect(exact.get(42).dueAt==future,"Exact seconds survive database reopen"); }
         std::cout << "PASS: " << checks << " core checks (real Windows SQLite).\n";
         return 0;
     } catch(const std::exception& error) { std::cerr << "FAIL after " << checks << " checks: " << error.what() << '\n'; return 1; }
