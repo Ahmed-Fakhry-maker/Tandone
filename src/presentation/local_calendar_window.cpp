@@ -25,12 +25,13 @@ struct LocalCalendarWindow::Impl {
     HFONT normal=nullptr,title=nullptr,large=nullptr;
     HBRUSH canvas=nullptr;
     ui::Palette palette;
-    GoogleClock googleClock;
+    GoogleClock& googleClock;
     int dpi=96,selected=firstAllowed,todayDay=0,cellDays[84]{},scrollY=0;
     civil::Date months[2]{{1971,1,1},{1390,11,1}};
     bool updating=false,pendingNow=false,followingToday=false;
     HWND hovered=nullptr;
     std::function<void(SYSTEMTIME)> onApply;
+    explicit Impl(GoogleClock& source):googleClock(source){}
     ~Impl(){if(IsWindow(window))DestroyWindow(window);destroyFonts();if(canvas)DeleteObject(canvas);}
     int px(int n)const{return MulDiv(n,dpi,96);}
     void destroyFonts(){for(auto f:{normal,title,large})if(f)DeleteObject(f);normal=title=large=nullptr;}
@@ -94,7 +95,7 @@ struct LocalCalendarWindow::Impl {
     }
     void layout() {
         RECT r{};GetClientRect(window,&r);int width=MulDiv(r.right,96,dpi),height=MulDiv(r.bottom,96,dpi);
-        int contentHeight=std::max(654,height);
+        int contentHeight=std::max(710,height);
         scrollY=std::max(0,std::min(scrollY,contentHeight-height));
         SCROLLINFO scroll{};scroll.cbSize=sizeof(scroll);scroll.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;scroll.nMin=0;scroll.nMax=contentHeight-1;scroll.nPage=static_cast<UINT>(height);scroll.nPos=scrollY;SetScrollInfo(window,SB_VERT,&scroll,TRUE);
         GetClientRect(window,&r);width=MulDiv(r.right,96,dpi);
@@ -112,7 +113,7 @@ struct LocalCalendarWindow::Impl {
         place(gregorianText,24,432,content,23);place(hijriText,24,459,content,23);
         place(dateLabel,24,496,panelWidth,21);place(timeLabel,48+panelWidth,496,panelWidth,21);
         place(date,24,521,panelWidth,32);place(time,48+panelWidth,521,panelWidth,32);
-        place(note,24,565,content,38);
+        place(note,24,565,content,78);
         place(today,24,contentHeight-51,88,34);place(syncClock,124,contentHeight-51,124,34);place(apply,width-256,contentHeight-51,132,34);place(close,width-112,contentHeight-51,88,34);
         InvalidateRect(window,nullptr,FALSE);
     }
@@ -172,6 +173,13 @@ struct LocalCalendarWindow::Impl {
         std::wstring status;
         if(reading.synchronized)status=reading.error.empty()?(reading.httpsFallback?L"Google HTTPS time synchronized (lower precision than NTP).":L"Google time synchronized (time.google.com)."):L"Using last Google time; reconnect to refresh (Sync Google).";
         else status=reading.syncing?L"Connecting to Google time; showing computer time until synchronized.":L"Google time unavailable; showing computer time. Check Internet and choose Sync Google.";
+        switch(reading.computerClock.status) {
+        case ComputerClockStatus::Matched:status+=L"\r\nWindows date and time match Google time.";break;
+        case ComputerClockStatus::Corrected:status+=L"\r\nWindows date and time corrected automatically from Google.";break;
+        case ComputerClockStatus::PermissionRequired:status+=L"\r\nWindows clock differs. Run Tandone as administrator to correct it automatically.";break;
+        case ComputerClockStatus::Failed:status+=L"\r\nWindows clock correction failed (error "+number(reading.computerClock.error)+L"). Choose Sync Google to retry.";break;
+        case ComputerClockStatus::NotChecked:status+=L"\r\nWindows clock correction is waiting for fresh Google time.";break;
+        }
         status+=L"\r\nUmm al-Qura: 1900-04-30 to 2077-11-16. Dates outside this range remain Gregorian.";
         if(windowText(note)!=status)SetWindowTextW(note,status.c_str());
         EnableWindow(syncClock,!reading.syncing);
@@ -220,7 +228,7 @@ struct LocalCalendarWindow::Impl {
             switch(LOWORD(w)) {
             case SB_LINEUP:scroll(-34);break;case SB_LINEDOWN:scroll(34);break;
             case SB_PAGEUP:scroll(-page);break;case SB_PAGEDOWN:scroll(page);break;
-            case SB_TOP:scrollY=0;layout();break;case SB_BOTTOM:scrollY=654;layout();break;
+            case SB_TOP:scrollY=0;layout();break;case SB_BOTTOM:scrollY=710;layout();break;
             case SB_THUMBTRACK:case SB_THUMBPOSITION:{SCROLLINFO info{};info.cbSize=sizeof(info);info.fMask=SIF_TRACKPOS;GetScrollInfo(window,SB_VERT,&info);scrollY=info.nTrackPos;layout();break;}
             }return 0;}
         case WM_COMMAND:
@@ -250,7 +258,7 @@ struct LocalCalendarWindow::Impl {
         try{return self->dispatch(message,w,l);}catch(const std::exception& error){ui::showMessage(hwnd,L"Calendar",L"Could not use that date or time",fromUtf8(error.what()),true);return message==WM_CREATE?-1:0;}
     }
 };
-LocalCalendarWindow::LocalCalendarWindow():impl_(new Impl){}
+LocalCalendarWindow::LocalCalendarWindow(GoogleClock& clock):impl_(new Impl(clock)){}
 LocalCalendarWindow::~LocalCalendarWindow()=default;
 void LocalCalendarWindow::show(HWND owner,SYSTEMTIME initial,std::function<void(SYSTEMTIME)> apply,bool useCurrentTime) {
     if(!IsWindow(impl_->window)) {
@@ -259,7 +267,7 @@ void LocalCalendarWindow::show(HWND owner,SYSTEMTIME initial,std::function<void(
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("Could not register the local calendar.");
         HDC dc=GetDC(owner);impl_->dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(owner,dc);
         MONITORINFO monitor{};monitor.cbSize=sizeof(monitor);GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor);auto area=monitor.rcWork;
-        int width=std::min(impl_->px(840),static_cast<int>(area.right-area.left)),height=std::min(impl_->px(710),static_cast<int>(area.bottom-area.top));
+        int width=std::min(impl_->px(840),static_cast<int>(area.right-area.left)),height=std::min(impl_->px(766),static_cast<int>(area.bottom-area.top));
         if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Calendar - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VSCROLL,area.left+(area.right-area.left-width)/2,area.top+(area.bottom-area.top-height)/2,width,height,owner,nullptr,instance,impl_.get()))throw std::runtime_error("Could not open the local calendar.");
     }
     impl_->onApply=std::move(apply);impl_->updating=true;DateTime_SetSystemtime(impl_->time,GDT_VALID,&initial);impl_->updating=false;

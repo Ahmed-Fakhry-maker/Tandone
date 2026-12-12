@@ -7,6 +7,7 @@
 #include "message_dialog.h"
 #include <uxtheme.h>
 #include "../platform/reminder.h"
+#include "../platform/google_time.h"
 #include <gdiplus.h>
 #include <windowsx.h>
 #include <algorithm>
@@ -55,6 +56,7 @@ struct MainWindow::Impl {
     TaskService service;
     CalendarSyncService calendarSync;
     CalendarWindow calendarWindow;
+    GoogleClock googleClock{true};
     LocalCalendarWindow localCalendar;
     CalendarSyncRepository& calendarRepository;
     std::vector<std::wstring> calendarStatuses;
@@ -86,7 +88,7 @@ struct MainWindow::Impl {
     HWND hovered = nullptr;
     std::wstring status = L"All changes saved on this device.";
     explicit Impl(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring directory, std::unique_ptr<CalendarGateway> gateway)
-        : repository(repository), service(repository), calendarSync(calendarRepository,std::move(gateway)), calendarWindow(calendarSync), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
+        : repository(repository), service(repository), calendarSync(calendarRepository,std::move(gateway)), calendarWindow(calendarSync), localCalendar(googleClock), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
     ~Impl() {
         if (rowHeight) ImageList_Destroy(rowHeight);
         destroyFonts(); if (surfaceBrush) DeleteObject(surfaceBrush); if (canvasBrush) DeleteObject(canvasBrush);
@@ -702,7 +704,10 @@ struct MainWindow::Impl {
         switch(message) {
         case WM_CREATE: {
             HDC dc=GetDC(window);dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(window,dc);
-            controls();SetWindowSubclass(list,listProcedure,1,reinterpret_cast<DWORD_PTR>(this));layout();calendarSync.attach(window);return 0;
+            controls();SetWindowSubclass(list,listProcedure,1,reinterpret_cast<DWORD_PTR>(this));layout();calendarSync.attach(window);
+            googleClock.sync();
+            if(!SetTimer(window,4,1000,nullptr))throw std::runtime_error("Could not start automatic clock synchronization.");
+            return 0;
         }
         case WM_SIZE:if(list)layout();return 0;
         case WM_GETMINMAXINFO: {
@@ -722,11 +727,12 @@ struct MainWindow::Impl {
         case WM_TIMER:
             if(w==1){KillTimer(window,1);query.search=windowText(search);offset=0;refresh(false);}
             else if(w==2)checkReminder();
+            else if(w==4)googleClock.sync();
             else if(w==CalendarSyncService::timerId){calendarSync.tick();calendarWindow.update();if(!calendarSync.busy())refresh();}
             return 0;
         case CalendarSyncService::completedMessage:calendarSync.completed();calendarWindow.update();refresh();return 0;
-        case WM_TIMECHANGE:armReminder();calendarSync.changed();return 0;
-        case WM_POWERBROADCAST:if(w==PBT_APMRESUMEAUTOMATIC){armReminder();calendarSync.changed();}return TRUE;
+        case WM_TIMECHANGE:armReminder();calendarSync.changed();googleClock.sync(true);return 0;
+        case WM_POWERBROADCAST:if(w==PBT_APMRESUMEAUTOMATIC){armReminder();calendarSync.changed();googleClock.sync(true);}return TRUE;
         case WM_MEASUREITEM: {
             auto item=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
             if(item->CtlType==ODT_COMBOBOX){item->itemHeight=px(34);return TRUE;}
@@ -750,7 +756,7 @@ struct MainWindow::Impl {
         case WM_ERASEBKGND:return 1;
         case WM_SETFOCUS:if(input)SetFocus(input);return 0;
         case WM_CLOSE:powerWindow.cancelForExit();DestroyWindow(window);return 0;
-        case WM_DESTROY:KillTimer(window,1);KillTimer(window,2);KillTimer(window,CalendarSyncService::timerId);PostQuitMessage(0);return 0;
+        case WM_DESTROY:KillTimer(window,1);KillTimer(window,2);KillTimer(window,4);KillTimer(window,CalendarSyncService::timerId);PostQuitMessage(0);return 0;
         }
         return DefWindowProcW(window,message,w,l);
     }

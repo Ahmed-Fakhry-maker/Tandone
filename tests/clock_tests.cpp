@@ -33,9 +33,43 @@ int main(int argc,char** argv){try {
     invalid=response;std::fill(invalid.begin()+40,invalid.end(),0);rejects([&]{ntpSample(request,invalid,100);},"Empty timestamp rejected");
     stamp(response,32,2208988800000LL);stamp(response,40,2208988800000LL);expect(ntpSample(request,response,0)==2208988800000LL,"NTP era rollover after 2036");
     NetworkTimeAnchor clock;expect(!clock.available(),"No sample before synchronization");clock.set(base,1000);expect(clock.now(2500)==base+1500,"Synchronized time advances independently of system wall-clock changes");expect(clock.now(3601000)==base+3600000,"Synchronized time includes elapsed sleep");expect(clock.age(2500)==1500,"Last sync age uses elapsed time");
+    GoogleClockReading reading;reading.utcMilliseconds=base;
+    int writes=0;std::int64_t written=0;DWORD setterError=ERROR_SUCCESS;
+    auto setter=[&](std::int64_t utc){++writes;written=utc;return setterError;};
+    auto correction=[&](std::int64_t computer){return correctComputerClock(reading,computer,setter);};
+    expect(correction(base+86400000).status==ComputerClockStatus::NotChecked&&writes==0,"Computer fallback never sets Windows time");
+    reading.synchronized=true;reading.syncing=true;
+    expect(correction(base+86400000).status==ComputerClockStatus::NotChecked&&writes==0,"An in-progress sync never sets Windows time");
+    reading.syncing=false;reading.error=L"Offline";
+    expect(correction(base+86400000).status==ComputerClockStatus::NotChecked&&writes==0,"Retained offline sample never sets Windows time");
+    reading.error.clear();reading.sampleAgeMilliseconds=10001;
+    expect(correction(base+86400000).status==ComputerClockStatus::NotChecked&&writes==0,"Stale sample never sets Windows time");
+    reading.sampleAgeMilliseconds=0;reading.utcMilliseconds=0;
+    expect(correction(base).status==ComputerClockStatus::NotChecked&&writes==0,"Invalid zero target never sets Windows time");
+    reading.utcMilliseconds=4102444800001LL;
+    expect(correction(base).status==ComputerClockStatus::NotChecked&&writes==0,"Out-of-range target never sets Windows time");
+    reading.utcMilliseconds=base;
+    expect(correction(base).status==ComputerClockStatus::Matched&&writes==0,"Matching time needs no permission or write");
+    expect(correction(base+1999).status==ComputerClockStatus::Matched&&writes==0,"Small positive NTP drift is ignored");
+    expect(correction(base-1999).status==ComputerClockStatus::Matched&&writes==0,"Small negative NTP drift is ignored");
+    expect(correction(base+2000).status==ComputerClockStatus::Corrected&&writes==1&&written==base,"NTP threshold corrects an ahead clock using UTC");
+    expect(correction(base-2000).status==ComputerClockStatus::Corrected&&writes==2&&written==base,"NTP threshold corrects a behind clock using UTC");
+    expect(correction(base+86400000).status==ComputerClockStatus::Corrected&&written==base,"Wrong date ahead is corrected");
+    expect(correction(base-366LL*86400000).status==ComputerClockStatus::Corrected&&written==base,"Wrong date and year behind are corrected");
+    reading.httpsFallback=true;writes=0;
+    expect(correction(base+4999).status==ComputerClockStatus::Matched&&writes==0,"HTTPS lower precision uses a wider tolerance");
+    expect(correction(base-4999).status==ComputerClockStatus::Matched&&writes==0,"HTTPS negative drift within tolerance is ignored");
+    expect(correction(base+5000).status==ComputerClockStatus::Corrected&&writes==1,"HTTPS threshold corrects an ahead clock");
+    expect(correction(base-5000).status==ComputerClockStatus::Corrected&&writes==2,"HTTPS threshold corrects a behind clock");
+    for(DWORD error:{DWORD(ERROR_PRIVILEGE_NOT_HELD),DWORD(ERROR_ACCESS_DENIED),DWORD(ERROR_NOT_ALL_ASSIGNED)}) {
+        setterError=error;auto result=correction(base+86400000);
+        expect(result.status==ComputerClockStatus::PermissionRequired&&result.error==error,"Windows permission failure is reported without claiming success");
+    }
+    setterError=ERROR_INVALID_PARAMETER;auto result=correction(base+86400000);
+    expect(result.status==ComputerClockStatus::Failed&&result.error==setterError,"Unexpected Windows failure retains its error code");
     expect(utcOffsetText(120)==L"UTC+02:00"&&utcOffsetText(180)==L"UTC+03:00"&&utcOffsetText(-210)==L"UTC-03:30","Explicit time-zone display");
     SYSTEMTIME local{};local.wYear=2026;local.wMonth=12;local.wDay=11;local.wHour=1;
     SYSTEMTIME utc=local;utc.wDay=10;utc.wHour=23;FILETIME file{};SystemTimeToFileTime(&utc,&file);ULARGE_INTEGER ticks{};ticks.LowPart=file.dwLowDateTime;ticks.HighPart=file.dwHighDateTime;
     auto seconds=static_cast<std::int64_t>(ticks.QuadPart/10000000ULL)-11644473600LL;expect(utcOffsetMinutes(local,seconds)==120,"UTC offset handles local date rollover");
-    std::cout<<"PASS: "<<checks<<" Google clock checks (fake packets; no network).\n";return 0;
+    std::cout<<"PASS: "<<checks<<" Google and Windows clock checks (fake packets and clock setter; no network or system clock changes).\n";return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

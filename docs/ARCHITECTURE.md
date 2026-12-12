@@ -72,7 +72,13 @@ Keep reads synchronous only while their measured latency remains appropriate for
 
 `domain/stopwatch.h` owns elapsed time, pause/resume, and bounded lap/split history. Callers supply monotonic milliseconds; calendar changes cannot affect timing. `presentation/stopwatch_window.cpp` resolves the Windows 64-bit uptime clock, including sleep, and owns a modeless native window, keyboard handling, clipboard/CSV export, and lap statistics. Its display timer only repaints; elapsed time is calculated from clock samples, so delayed messages do not accumulate drift. Pausing stops display updates and excludes the paused interval. Laps are capped at 1,000 and exposed to Windows in pages of 128. Hiding the window retains the session; exiting the app releases it. No database migration or task writes are involved.
 
-## Release
+## Automatic Windows clock correction
+
+The main window owns one `GoogleClock` with Windows correction enabled and shares it with the local calendar. A lightweight timer starts a bounded network worker at startup and every five minutes, with immediate checks after resume, system-time changes, or Sync Google. Neither minimizing Tandone nor closing Calendar stops this check. Failed network attempts retry after one minute. Default `GoogleClock` instances, including the live test probe, only read time.
+
+After a successful network sample, `platform/google_time.cpp` compares the current Windows UTC time with the sample advanced by monotonic elapsed milliseconds. `correctComputerClock` ignores unsynchronized, failed, in-progress, older-than-ten-second, and out-of-range samples; NTP drift below two seconds and HTTPS drift below five seconds require no write. Its injected setter lets tests exercise forward/backward date changes and OS failures without altering the actual machine. The production setter converts UTC milliseconds to `SYSTEMTIME` and calls `SetSystemTime`; this leaves the Windows time zone unchanged. Permission failures are visible in Calendar and require an account with system-time privilege, normally Run as administrator. No UAC helper or service is installed. Existing `WM_TIMECHANGE` reminder handling rearms Windows-time reminders after a correction. The calendar's note area scrolls with its controls and has space for the network source, Windows correction result, and supported date range.
+
+## Release packaging
 
 The Windows executable statically links its C++ runtime and loads SQLite from an absolute Windows system path. It does not search the working directory for a database DLL. Windows updates maintain that component. There are no downloaded application dependencies or third-party runtime assets.
 

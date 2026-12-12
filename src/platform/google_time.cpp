@@ -23,6 +23,30 @@ struct Socket {SOCKET value=INVALID_SOCKET;~Socket(){if(value!=INVALID_SOCKET)cl
 struct Winsock {bool started=false;~Winsock(){if(started)WSACleanup();}};
 struct Addresses {addrinfo* value=nullptr;~Addresses(){if(value)freeaddrinfo(value);}};
 struct Crypto {HCRYPTPROV value=0;~Crypto(){if(value)CryptReleaseContext(value,0);}};
+DWORD setWindowsUtc(std::int64_t milliseconds) {
+    ULARGE_INTEGER ticks{};ticks.QuadPart=static_cast<ULONGLONG>(milliseconds+11644473600000LL)*10000ULL;
+    FILETIME file{ticks.LowPart,ticks.HighPart};SYSTEMTIME utc{};
+    if(!FileTimeToSystemTime(&file,&utc))return GetLastError();
+    // SetSystemTime uses UTC, sets both date and time, and manages
+    // SE_SYSTEMTIME_NAME itself. Ordinary accounts may lack this privilege.
+    if(!SetSystemTime(&utc))return GetLastError();
+    return ERROR_SUCCESS;
+}
+}
+ComputerClockResult correctComputerClock(const GoogleClockReading& reading,std::int64_t computerMilliseconds,
+    const std::function<DWORD(std::int64_t)>& setUtc) {
+    ComputerClockResult result;
+    // Never set Windows from computer fallback, retained offline time, or an old sample.
+    if(!reading.synchronized||reading.syncing||!reading.error.empty()||reading.sampleAgeMilliseconds>10000||
+        reading.utcMilliseconds<946684800000LL||reading.utcMilliseconds>4102444800000LL)return result;
+    const std::int64_t tolerance=reading.httpsFallback?5000:2000;
+    auto difference=computerMilliseconds-reading.utcMilliseconds;
+    if(difference>-tolerance&&difference<tolerance){result.status=ComputerClockStatus::Matched;return result;}
+    result.error=setUtc(reading.utcMilliseconds);
+    result.status=result.error==ERROR_SUCCESS?ComputerClockStatus::Corrected:
+        (result.error==ERROR_PRIVILEGE_NOT_HELD||result.error==ERROR_ACCESS_DENIED||result.error==ERROR_NOT_ALL_ASSIGNED)?
+        ComputerClockStatus::PermissionRequired:ComputerClockStatus::Failed;
+    return result;
 }
 struct GoogleClock::State {
     CRITICAL_SECTION lock;
@@ -31,7 +55,9 @@ struct GoogleClock::State {
     bool busy=false,attempted=false,httpsFallback=false;
     std::uint64_t nextAttempt=0;
     std::wstring error;
-    State(){InitializeCriticalSection(&lock);}
+    bool correctWindowsTime=false;
+    ComputerClockResult computerClock;
+    explicit State(bool correct):correctWindowsTime(correct){InitializeCriticalSection(&lock);}
     ~State(){DeleteCriticalSection(&lock);}
     static DWORD WINAPI run(void* argument) {
         std::unique_ptr<std::shared_ptr<State>> holder(static_cast<std::shared_ptr<State>*>(argument));auto self=*holder;
@@ -78,14 +104,22 @@ struct GoogleClock::State {
                 httpsFallback=true;error.clear();
             }catch(const std::exception& exception){error=fromUtf8(exception.what());}
         }
+        ComputerClockResult computerClock;
+        if(sample&&self->correctWindowsTime&&!self->cancel.load()) {
+            GoogleClockReading reading;reading.synchronized=true;reading.httpsFallback=httpsFallback;
+            auto now=ticks();reading.sampleAgeMilliseconds=now-receivedAt;
+            reading.utcMilliseconds=sample+static_cast<std::int64_t>(reading.sampleAgeMilliseconds);
+            computerClock=correctComputerClock(reading,systemMilliseconds(),setWindowsUtc);
+        }
         EnterCriticalSection(&self->lock);
         if(sample){self->anchor.set(sample,receivedAt);self->httpsFallback=httpsFallback;self->error.clear();}else self->error=error;
         self->busy=false;self->nextAttempt=ticks()+(sample?300000:60000);
+        self->computerClock=computerClock;
         LeaveCriticalSection(&self->lock);
         return 0;
     }
 };
-GoogleClock::GoogleClock():state_(std::make_shared<State>()){}
+GoogleClock::GoogleClock(bool correctWindowsTime):state_(std::make_shared<State>(correctWindowsTime)){}
 GoogleClock::~GoogleClock(){state_->cancel.store(true);}
 void GoogleClock::sync(bool force) {
     auto now=ticks();EnterCriticalSection(&state_->lock);
@@ -99,7 +133,8 @@ GoogleClockReading GoogleClock::read()const {
     auto now=ticks();GoogleClockReading value;EnterCriticalSection(&state_->lock);
     value.synchronized=state_->anchor.available();value.syncing=state_->busy;value.error=state_->error;value.httpsFallback=state_->httpsFallback;
     value.utcMilliseconds=value.synchronized?state_->anchor.now(now):systemMilliseconds();
-    value.sampleAgeMilliseconds=value.synchronized?state_->anchor.age(now):0;LeaveCriticalSection(&state_->lock);
+    value.sampleAgeMilliseconds=value.synchronized?state_->anchor.age(now):0;
+    value.computerClock=state_->computerClock;LeaveCriticalSection(&state_->lock);
     return value;
 }
 }

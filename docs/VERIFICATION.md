@@ -1,5 +1,17 @@
 # Verification results
 
+## Automatic Windows date and time correction — 12 December 2026
+
+The main app now checks Google time at startup, every five minutes while running (including minimized with Calendar closed), and after resume or Windows-time changes. It shares the same clock with Calendar and corrects the Windows UTC date/time after successful fresh samples when drift reaches two seconds for NTP or five seconds for HTTPS. The existing time zone stays in place. Permission errors are reported in Calendar; Run as administrator is needed on accounts without system-time privilege.
+
+The release build passed **38 Google/Windows clock checks**, **107 core checks**, **111 Calendar checks**, **34 power-scheduler checks**, and the calendar suite covering **375,835 Gregorian dates, 64,850 Umm al-Qura dates, and 4,392 .NET reference boundaries**. Clock tests inject a fake setter and cover ahead/behind dates and years, both drift thresholds and directions, matching time without a write, stale/failed/in-progress/fallback samples, invalid targets, permission failures, and unexpected Windows errors. They do not change the machine's clock. A separate read-only `clock_tests.exe --live` probe outside the network-restricted sandbox successfully synchronized using Google NTP.
+
+Native accessibility inspection of an isolated portable instance confirmed the Google NTP source and the actual **Windows clock differs / Run Tandone as administrator** status: the app did not claim successful correction when Windows denied permission. This also exercised the production correction adapter without changing the machine's time. Pixel-level validation remains unconfirmed because the screenshot helper returned an unrelated foreground window despite returning Tandone's correct accessibility tree. No high-DPI or short-window visual validation is claimed.
+
+A focused **5.64-second / 19-sample** memory check with the calendar open measured **17,854,464 bytes lifetime peak working set** and **3,620,864 bytes maximum private committed memory**, below the 50,000,000-byte ceiling. This small-workload check is recorded in `build/clock-correction-review/memory.json`; it does not replace the large-data reference workload.
+
+Both regular and portable executable copies match the tested build: SHA-256 `86DFDC760DA7F26E897DFD1A7C36950D9923C5224101E001B85C44597201FB72`. Both release ZIPs were rebuilt after closing the previously running regular app. The portable smoke check passed current-binary and clean-file checks, startup, Unicode paths, an unrelated working directory, task/schedule persistence after relocation, the legacy marker, and database integrity. User task databases were not edited. Successful real Windows clock correction was not forced during verification; its decision and error paths were tested with the injected setter.
+
 ## Umm al-Qura and Google clock correction — 10 December 2026
 
 The Hijri view now uses bundled `UmAlQuraCalendar` month lengths for 1318–1500 AH (1900-04-30 through 2077-11-16). Tests cover **64,850 supported Umm al-Qura dates**, **4,392 month-boundary references generated independently by .NET**, and **375,835 Gregorian task dates**. Out-of-range Hijri dates are explicitly unavailable; the former civil formula is not used as a fallback. The reference confirms 2026-12-10 = 1448-07-01.

@@ -58,13 +58,19 @@ Now uses Google time when available. Today and the UTC offset appear in the
 header, separately from your selected task date. Close leaves the composer unchanged.
 The Hijri view uses Umm al-Qura data, available from 1900-04-30 to 2077-11-16.
 Dates outside this range stay Gregorian; no civil Hijri dates are substituted.
-Google Public NTP (time.google.com, UDP 123) synchronizes the clock when opened
-and every five minutes while visible. Sync Google retries. If NTP is blocked,
+Google Public NTP (time.google.com, UDP 123) synchronizes the clock at app startup
+and every five minutes while Tandone runs, even minimized with Calendar closed.
+It also checks after sleep or a Windows clock change. Sync Google retries. If NTP is blocked,
 Google HTTPS time can be used at lower precision than NTP. Status
 identifies the source, offline retention, or computer-time fallback. No Google
-sign-in or Windows time change is needed. Obour uses Cairo time: keep the Windows
+sign-in is needed. Obour uses Cairo time: keep the Windows
 time zone set to Cairo. Task dates support 1971-01-01 through 2999-12-31.
-Task reminders still use Windows system time; keep it synchronized as well.
+Fresh Google time automatically corrects the Windows date and time when the
+difference is at least 2 seconds (5 seconds with HTTPS). The time zone stays as set.
+Offline or stale time never changes Windows. Calendar shows the correction result.
+If permission is required, close Tandone and reopen with Run as administrator.
+There is no automatic elevation prompt or installed service. Task reminders use
+Windows time and are rechecked after correction; missed reminders can appear immediately.
 Reminders require Tandone to stay open, and Windows scheduling can delay delivery.
 
 STOPWATCH
