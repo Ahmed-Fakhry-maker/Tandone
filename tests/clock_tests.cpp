@@ -14,7 +14,7 @@ void stamp(NtpPacket& packet,int offset,std::int64_t utc) {
 }
 int main(int argc,char** argv){try {
     if(argc>1&&!std::strcmp(argv[1],"--live")) {
-        GoogleClock clock;clock.sync(true);
+        GoogleClock clock;clock.sync(ClockSync::Refresh);
         for(int i=0;i<600;++i){auto reading=clock.read();if(reading.synchronized){std::wcout<<L"Google UTC seconds: "<<reading.utcMilliseconds/1000<<L"; local: "<<formattedTaskTime(reading.utcMilliseconds/1000)<<L"; "<<utcOffsetText(utcOffsetMinutes(localTaskTime(reading.utcMilliseconds/1000),reading.utcMilliseconds/1000))<<(reading.httpsFallback?L"; source=Google HTTPS":L"; source=Google NTP")<<L'\n';return 0;}if(!reading.syncing){std::wcerr<<reading.error<<L'\n';return 1;}Sleep(50);}
         std::cerr<<"Google time synchronization timed out.\n";return 1;
     }
@@ -67,6 +67,33 @@ int main(int argc,char** argv){try {
     }
     setterError=ERROR_INVALID_PARAMETER;auto result=correction(base+86400000);
     expect(result.status==ComputerClockStatus::Failed&&result.error==setterError,"Unexpected Windows failure retains its error code");
+    int prompts=0;DWORD approval=ERROR_SUCCESS;
+    auto elevate=[&]{++prompts;return approval;};
+    auto manual=[&]{return correctComputerClock(reading,base,setter,elevate);};
+    setterError=ERROR_ACCESS_DENIED;
+    expect(correctComputerClock(reading,base+86400000,setter,elevate).status==ComputerClockStatus::PermissionRequired&&prompts==0,
+        "Background correction never requests elevation");
+    reading.forceWindows=true;writes=0;setterError=ERROR_SUCCESS;
+    reading.utcMilliseconds=base+50;
+    expect(manual().status==ComputerClockStatus::Corrected&&writes==1&&written==base+50&&prompts==0,
+        "Force applies the HTTPS sample even at 50ms drift");
+    reading.httpsFallback=false;reading.utcMilliseconds=base;
+    expect(manual().status==ComputerClockStatus::Corrected&&writes==2&&written==base,
+        "Force writes fresh NTP time even when the clocks match");
+    setterError=ERROR_PRIVILEGE_NOT_HELD;
+    expect(manual().status==ComputerClockStatus::Corrected&&prompts==1,"Manual correction can request one-time elevation");
+    approval=ERROR_CANCELLED;
+    expect(manual().status==ComputerClockStatus::Cancelled&&prompts==2,"Declining elevation cancels without retry");
+    approval=ERROR_INVALID_TIME;
+    expect(manual().status==ComputerClockStatus::Failed&&prompts==3,"Helper failure is not reported as a correction");
+    setterError=ERROR_INVALID_PARAMETER;
+    expect(manual().status==ComputerClockStatus::Failed&&prompts==3,"Unrelated errors never prompt");
+    writes=0;setterError=ERROR_ACCESS_DENIED;reading.sampleAgeMilliseconds=10001;
+    expect(manual().status==ComputerClockStatus::NotChecked&&writes==0&&prompts==3,"Force rejects stale samples");
+    reading.sampleAgeMilliseconds=0;reading.error=L"Offline";
+    expect(manual().status==ComputerClockStatus::NotChecked&&writes==0&&prompts==3,"Force rejects retained samples after failure");
+    reading.error.clear();reading.synchronized=false;
+    expect(manual().status==ComputerClockStatus::NotChecked&&writes==0&&prompts==3,"Force never copies computer fallback time");
     expect(utcOffsetText(120)==L"UTC+02:00"&&utcOffsetText(180)==L"UTC+03:00"&&utcOffsetText(-210)==L"UTC-03:30","Explicit time-zone display");
     SYSTEMTIME local{};local.wYear=2026;local.wMonth=12;local.wDay=11;local.wHour=1;
     SYSTEMTIME utc=local;utc.wDay=10;utc.wHour=23;FILETIME file{};SystemTimeToFileTime(&utc,&file);ULARGE_INTEGER ticks{};ticks.LowPart=file.dwLowDateTime;ticks.HighPart=file.dwHighDateTime;

@@ -1,4 +1,5 @@
 #include "platform/windows_util.h"
+#include "platform/google_time.h"
 #include "infrastructure/sqlite_repository.h"
 #include "infrastructure/google_calendar_gateway.h"
 #include "presentation/window.h"
@@ -47,7 +48,12 @@ struct MutexHandle {
 };
 }
 
-int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int showCommand) {
+int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR arguments,int showCommand) {
+    // The one-shot elevated operation never opens the task database or starts the UI.
+    if(std::string(arguments)=="--sync-windows-clock") {
+        try {return static_cast<int>(dayapp::runClockHelper());}
+        catch(...) {return ERROR_GEN_FAILURE;}
+    }
     // Manifest provides DPI awareness; dynamic calls are unnecessary on older SDKs.
     INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES|ICC_DATE_CLASSES};InitCommonControlsEx(&controls);
     Gdiplus::GdiplusStartupInput startup;ULONG_PTR token=0;

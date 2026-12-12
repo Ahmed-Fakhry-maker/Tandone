@@ -14,12 +14,12 @@
 
 namespace dayapp {
 namespace {
-enum { DateField=801,TimeField,Today,Apply,Close,PrevGregorian,NextGregorian,PrevHijri,NextHijri,SyncClock,FirstDay=900 };
+enum { DateField=801,TimeField,Today,Apply,Close,PrevGregorian,NextGregorian,PrevHijri,NextHijri,SyncClock,ForceWindows,FirstDay=900 };
 const int firstAllowed=civil::gregorianDay({1971,1,1});
 const int lastAllowed=civil::gregorianDay({2999,12,31});
 }
 struct LocalCalendarWindow::Impl {
-    HWND window=nullptr,heading=nullptr,clock=nullptr,intro=nullptr,date=nullptr,time=nullptr;
+    HWND window=nullptr,heading=nullptr,clock=nullptr,intro=nullptr,date=nullptr,time=nullptr,forceWindows=nullptr;
     HWND gregorianText=nullptr,hijriText=nullptr,dateLabel=nullptr,timeLabel=nullptr,note=nullptr;
     HWND today=nullptr,syncClock=nullptr,apply=nullptr,close=nullptr,monthTitle[2]{},kind[2]{},previous[2]{},next[2]{},cells[84]{};
     HFONT normal=nullptr,title=nullptr,large=nullptr;
@@ -67,6 +67,7 @@ struct LocalCalendarWindow::Impl {
     void controls() {
         palette.update();canvas=CreateSolidBrush(palette.canvas);
         heading=label(L"Calendar");clock=label(L"",SS_RIGHT);
+        forceWindows=button(L"Force sync Windows",ForceWindows);
         intro=label(L"");
         for(int panel=0;panel<2;++panel) {
             kind[panel]=label(panel?L"Hijri - Umm al-Qura":L"Gregorian");
@@ -100,7 +101,8 @@ struct LocalCalendarWindow::Impl {
         SCROLLINFO scroll{};scroll.cbSize=sizeof(scroll);scroll.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;scroll.nMin=0;scroll.nMax=contentHeight-1;scroll.nPage=static_cast<UINT>(height);scroll.nPos=scrollY;SetScrollInfo(window,SB_VERT,&scroll,TRUE);
         GetClientRect(window,&r);width=MulDiv(r.right,96,dpi);
         int content=width-48,panelWidth=(content-24)/2;
-        place(heading,24,18,260,40);place(clock,width-320,18,296,40);place(intro,24,70,content,38);
+        place(heading,24,18,150,40);place(forceWindows,184,18,188,36);
+        place(clock,width-320,18,296,40);place(intro,24,66,content,44);
         for(int p=0;p<2;++p) {
             int x=24+p*(panelWidth+24);
             place(kind[p],x,116,panelWidth,24);
@@ -168,21 +170,30 @@ struct LocalCalendarWindow::Impl {
         else if(newDay)refresh();
         static const wchar_t* weekdays[]={L"Sunday",L"Monday",L"Tuesday",L"Wednesday",L"Thursday",L"Friday",L"Saturday"};
         auto heading=L"Today: "+std::wstring(weekdays[civil::weekday(day)])+L", "+civil::longDate(civil::gregorianDate(day))+L"  |  "+ummalqura::description(day)+
-            L"\r\nComputer local time ("+utcOffsetText(utcOffsetMinutes(now,seconds))+L"). Choose a day in either calendar to schedule a task.";
+            L"  |  "+utcOffsetText(utcOffsetMinutes(now,seconds))+L"\r\n";
+        if(reading.syncing)heading+=reading.forceWindows?L"Syncing Windows date and time from Tandone. Approve the Windows prompt if asked.":L"Checking Google time...";
+        else switch(reading.computerClock.status) {
+        case ComputerClockStatus::Matched:heading+=L"Windows date and time match Tandone within the automatic sync tolerance.";break;
+        case ComputerClockStatus::Corrected:heading+=L"Windows date and time synced to Tandone.";break;
+        case ComputerClockStatus::PermissionRequired:heading+=reading.forceWindows?
+            L"Windows denied permission to set the date and time.":L"Windows clock differs. Choose Force sync Windows to request permission.";break;
+        case ComputerClockStatus::Cancelled:heading+=L"Sync canceled. Windows date and time were left unchanged.";break;
+        case ComputerClockStatus::Failed:
+            if(reading.computerClock.error==ERROR_INVALID_TIME)heading+=L"Could not refresh Google time after approval. Try again.";
+            else if(reading.computerClock.error==ERROR_TIME_SKEW)heading+=L"Windows time still differs from Tandone. Try again.";
+            else heading+=L"Windows sync failed (error "+number(reading.computerClock.error)+L"). Try again.";
+            break;
+        case ComputerClockStatus::NotChecked:heading+=L"Fresh Google time unavailable. Windows date and time were left unchanged.";break;
+        }
         if(windowText(intro)!=heading)SetWindowTextW(intro,heading.c_str());
         std::wstring status;
         if(reading.synchronized)status=reading.error.empty()?(reading.httpsFallback?L"Google HTTPS time synchronized (lower precision than NTP).":L"Google time synchronized (time.google.com)."):L"Using last Google time; reconnect to refresh (Sync Google).";
         else status=reading.syncing?L"Connecting to Google time; showing computer time until synchronized.":L"Google time unavailable; showing computer time. Check Internet and choose Sync Google.";
-        switch(reading.computerClock.status) {
-        case ComputerClockStatus::Matched:status+=L"\r\nWindows date and time match Google time.";break;
-        case ComputerClockStatus::Corrected:status+=L"\r\nWindows date and time corrected automatically from Google.";break;
-        case ComputerClockStatus::PermissionRequired:status+=L"\r\nWindows clock differs. Run Tandone as administrator to correct it automatically.";break;
-        case ComputerClockStatus::Failed:status+=L"\r\nWindows clock correction failed (error "+number(reading.computerClock.error)+L"). Choose Sync Google to retry.";break;
-        case ComputerClockStatus::NotChecked:status+=L"\r\nWindows clock correction is waiting for fresh Google time.";break;
-        }
+        status+=L"\r\nForce sync Windows uses Tandone's live clock, regardless of the selected task date.";
         status+=L"\r\nUmm al-Qura: 1900-04-30 to 2077-11-16. Dates outside this range remain Gregorian.";
         if(windowText(note)!=status)SetWindowTextW(note,status.c_str());
         EnableWindow(syncClock,!reading.syncing);
+        EnableWindow(forceWindows,!reading.syncing);
     }
     void setNow(const SYSTEMTIME& now) {
         updating=true;DateTime_SetSystemtime(time,GDT_VALID,&now);updating=false;
@@ -192,7 +203,8 @@ struct LocalCalendarWindow::Impl {
         if(id>=FirstDay && id<FirstDay+84){pendingNow=followingToday=false;select(cellDays[id-FirstDay]);focusDay((id-FirstDay)/42);return;}
         switch(id) {
         case Today:{auto reading=googleClock.read();setNow(localTaskTime(reading.utcMilliseconds/1000));pendingNow=!reading.synchronized;googleClock.sync();break;}
-        case SyncClock:googleClock.sync(true);tick();break;
+        case SyncClock:googleClock.sync(ClockSync::Refresh);tick();break;
+        case ForceWindows:googleClock.sync(ClockSync::ForceWindows);tick();break;
         case Apply:{civil::Date parsed{};if(!civil::parseISO(windowText(date),parsed)){SetFocus(date);throw std::invalid_argument("Enter a valid Gregorian date as YYYY-MM-DD, between 1971-01-01 and 2999-12-31.");}
             select(civil::gregorianDay(parsed));auto value=selectedTime();taskTimeFromLocal(value);if(onApply)onApply(value);ShowWindow(window,SW_HIDE);break;}
         case Close:ShowWindow(window,SW_HIDE);break;

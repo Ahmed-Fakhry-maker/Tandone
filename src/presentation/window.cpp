@@ -2,6 +2,7 @@
 #include "stopwatch_window.h"
 #include "calendar_window.h"
 #include "local_calendar_window.h"
+#include "prayer_window.h"
 #include "power_window.h"
 #include "theme.h"
 #include "message_dialog.h"
@@ -31,7 +32,7 @@ namespace {
 using namespace ui;
 enum Control { NavAll = 101, NavImportant, NavCompleted, About, Add, Cancel, Undo,
                Search = 201, Input, Tasks, Edit, Star, Remove, Complete, DueDate, DueTime, Reminder,
-               PreviousPage = 301, NextPage, OpenStopwatch, OpenCalendar, OpenPower, OpenLocalCalendar };
+               PreviousPage = 301, NextPage, OpenStopwatch, OpenCalendar, OpenPower, OpenLocalCalendar, OpenPrayer };
 enum Command { CompleteCommand = 401, StarCommand, EditCommand, DeleteCommand };
 const int reminderOffsets[] = {-1,0,5,15,30,60,1440};
 const wchar_t* reminderNames[] = {L"No reminder",L"At task time",L"5 minutes before",L"15 minutes before",L"30 minutes before",L"1 hour before",L"1 day before"};
@@ -58,6 +59,7 @@ struct MainWindow::Impl {
     CalendarWindow calendarWindow;
     GoogleClock googleClock{true};
     LocalCalendarWindow localCalendar;
+    PrayerWindow prayers;
     CalendarSyncRepository& calendarRepository;
     std::vector<std::wstring> calendarStatuses;
     StopwatchWindow stopwatch;
@@ -65,6 +67,7 @@ struct MainWindow::Impl {
     HWND stopwatchButton = nullptr;
     HWND calendarButton = nullptr;
     HWND localCalendarButton = nullptr;
+    HWND prayerButton = nullptr;
     HWND powerButton = nullptr;
     std::wstring dataDirectory;
     HWND window = nullptr, input = nullptr, search = nullptr, list = nullptr;
@@ -88,7 +91,7 @@ struct MainWindow::Impl {
     HWND hovered = nullptr;
     std::wstring status = L"All changes saved on this device.";
     explicit Impl(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring directory, std::unique_ptr<CalendarGateway> gateway)
-        : repository(repository), service(repository), calendarSync(calendarRepository,std::move(gateway)), calendarWindow(calendarSync), localCalendar(googleClock), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
+        : repository(repository), service(repository), calendarSync(calendarRepository,std::move(gateway)), calendarWindow(calendarSync), localCalendar(googleClock), prayers(googleClock,directory), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
     ~Impl() {
         if (rowHeight) ImageList_Destroy(rowHeight);
         destroyFonts(); if (surfaceBrush) DeleteObject(surfaceBrush); if (canvasBrush) DeleteObject(canvasBrush);
@@ -105,7 +108,7 @@ struct MainWindow::Impl {
     }
     void createFonts() {
         destroyFonts(); normal=font(15); smallFont=font(12); title=font(29,FW_SEMIBOLD); bold=font(14,FW_SEMIBOLD); brand=font(22,FW_SEMIBOLD);
-        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, stopwatchButton, calendarButton, localCalendarButton, powerButton, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
+        for (HWND control : {input, search, list, navAll, navImportant, navCompleted, about, stopwatchButton, calendarButton, localCalendarButton, prayerButton, powerButton, add, cancel, undo, edit, star, remove, complete, previousPage, nextPage, dueDate, dueTime, reminder})
             if (control) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(normal), TRUE);
         for (HWND control : {searchLabel, inputLabel, statusText, pageText, dueDateLabel, dueTimeLabel, reminderLabel, reminderHint}) if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(smallFont),TRUE);
         if(reminder) { SendMessageW(reminder,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(34)); SendMessageW(reminder,CB_SETITEMHEIGHT,0,px(34)); }
@@ -126,8 +129,10 @@ struct MainWindow::Impl {
         navAll = button(L"All tasks", NavAll); navImportant=button(L"Important",NavImportant); navCompleted=button(L"Completed",NavCompleted);
         about=button(L"About & shortcuts",About);
         stopwatchButton=button(L"Stopwatch",OpenStopwatch);
-        calendarButton=button(L"Google Calendar",OpenCalendar);
         localCalendarButton=button(L"Calendar",OpenLocalCalendar);
+        prayerButton=button(L"Prayer times",OpenPrayer);
+        prayers.attach(prayerButton);
+        calendarButton=button(L"Google Calendar",OpenCalendar);
         powerButton=button(L"Power schedule",OpenPower);
         searchLabel=CreateWindowExW(0,L"STATIC",L"Search tasks",WS_CHILD|WS_VISIBLE,0,0,0,0,window,nullptr,nullptr,nullptr);
         search=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(Search),nullptr,nullptr);
@@ -228,10 +233,12 @@ struct MainWindow::Impl {
         int right=width-36, content=right-mainX;
         place(navAll,16,145,rail-32,46); place(navImportant,16,199,rail-32,46); place(navCompleted,16,253,rail-32,46);
         place(about,16,height-67,rail-32,36);
-        place(stopwatchButton,16,323,rail-32,46);
-        place(localCalendarButton,16,377,rail-32,46);
-        place(calendarButton,16,431,rail-32,46);
-        place(powerButton,16,485,rail-32,46);
+        int step=std::max(42,std::min(54,(height-390)/5));
+        int toolY=height<660?313:323;
+        for(HWND tool:{stopwatchButton,localCalendarButton,prayerButton,calendarButton,powerButton}) {
+            place(tool,16,toolY,rail-32,std::min(46,step-3));
+            toolY+=step;
+        }
         int searchWidth = std::min(230,content/2-15);
         place(searchLabel,right-searchWidth,32,searchWidth,18); place(search,right-searchWidth+38,67,searchWidth-54,24);
         place(inputLabel,mainX,136,content,18);
@@ -445,6 +452,7 @@ struct MainWindow::Impl {
         case Complete:case CompleteCommand:toggle(false);break;case About:aboutDialog();break;
         case PreviousPage:changePage(-1);break;case NextPage:changePage(1);break;
         case OpenStopwatch:stopwatch.show(window);break;
+        case OpenPrayer:prayers.show(window);break;
         case OpenCalendar:calendarWindow.show(window);break;
         case OpenLocalCalendar:{
             SYSTEMTIME initial{},time{};
@@ -465,7 +473,7 @@ struct MainWindow::Impl {
         bool chosen=(id==NavAll&&query.filter==Filter::All)||(id==NavImportant&&query.filter==Filter::Important)||(id==NavCompleted&&query.filter==Filter::Completed);
         bool disabled=(item.itemState&ODS_DISABLED)!=0, pressed=(item.itemState&ODS_SELECTED)!=0;
         bool hot=hovered==item.hwndItem&&!disabled;
-        bool onRail=isNav||id==About||id==OpenStopwatch||id==OpenCalendar||id==OpenLocalCalendar||id==OpenPower;
+        bool onRail=isNav||id==About||id==OpenStopwatch||id==OpenCalendar||id==OpenLocalCalendar||id==OpenPower||id==OpenPrayer;
         COLORREF background=onRail?palette.rail:palette.canvas;
         COLORREF foreground=onRail?palette.railText:palette.text;
         fill(item.hDC,r,background);
@@ -496,9 +504,20 @@ struct MainWindow::Impl {
                 textRect.left+=px(21);
             }
             if(id==Remove&&!disabled) foreground=palette.danger;
-            if(id==OpenStopwatch||id==OpenCalendar||id==OpenLocalCalendar||id==OpenPower) {
-                icon(item.hDC,id==OpenStopwatch?Icon::Stopwatch:(id==OpenCalendar||id==OpenLocalCalendar)?Icon::Calendar:Icon::Power,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
+            if(onRail&&id!=About) {
+                Icon kind=id==OpenStopwatch?Icon::Stopwatch:id==OpenPrayer?Icon::Moon:id==OpenPower?Icon::Power:Icon::Calendar;
+                icon(item.hDC,kind,static_cast<float>(px(15)),static_cast<float>((r.bottom-px(19))/2),static_cast<float>(px(19)),foreground);
                 textRect.left=px(46);
+                if(id==OpenPrayer) {
+                    text=L"Prayer times";
+                    RECT detail=textRect;
+                    textRect.bottom=r.bottom/2+px(1);
+                    detail.top=textRect.bottom;
+                    detail.right=r.right-px(3);
+                    if(width<870)detail.left=px(40);
+                    auto color=palette.highContrast?foreground:palette.mint;
+                    label(item.hDC,prayers.summary(),detail,smallFont,color);
+                }
                 if(id==OpenCalendar&&width<870)text=L"Google sync";
                 if(id==OpenPower&&width<870)text=L"Power";
                 label(item.hDC,text,textRect,normal,foreground);
@@ -547,7 +566,7 @@ struct MainWindow::Impl {
         label(dc,L"Tandone",rect(70,35,rail-78,36),brand,palette.railText);
         label(dc,L"A little less to do.",rect(24,83,rail-40,22),smallFont,palette.railMuted);
         fill(dc,rect(24,122,rail-48,1),palette.railSelected);
-        if(height>690) {
+        if(height>730) {
             label(dc,L"One thing at a time.",rect(28,height-138,rail-48,22),bold,palette.railText);
             label(dc,L"Each tick is a little lighter.",rect(28,height-111,rail-48,20),smallFont,palette.railMuted);
         }
@@ -671,6 +690,7 @@ struct MainWindow::Impl {
         return 0;
     }
     bool translate(MSG& message) {
+        if(prayers.translate(message))return true;
         if(localCalendar.translate(message))return true;
         if(powerWindow.translate(message))return true;
         if(calendarWindow.translate(message))return true;
@@ -727,12 +747,12 @@ struct MainWindow::Impl {
         case WM_TIMER:
             if(w==1){KillTimer(window,1);query.search=windowText(search);offset=0;refresh(false);}
             else if(w==2)checkReminder();
-            else if(w==4)googleClock.sync();
+            else if(w==4){googleClock.sync();prayers.tick();}
             else if(w==CalendarSyncService::timerId){calendarSync.tick();calendarWindow.update();if(!calendarSync.busy())refresh();}
             return 0;
         case CalendarSyncService::completedMessage:calendarSync.completed();calendarWindow.update();refresh();return 0;
-        case WM_TIMECHANGE:armReminder();calendarSync.changed();googleClock.sync(true);return 0;
-        case WM_POWERBROADCAST:if(w==PBT_APMRESUMEAUTOMATIC){armReminder();calendarSync.changed();googleClock.sync(true);}return TRUE;
+        case WM_TIMECHANGE:armReminder();calendarSync.changed();googleClock.sync(ClockSync::Refresh);return 0;
+        case WM_POWERBROADCAST:if(w==PBT_APMRESUMEAUTOMATIC){armReminder();calendarSync.changed();googleClock.sync(ClockSync::Refresh);}return TRUE;
         case WM_MEASUREITEM: {
             auto item=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
             if(item->CtlType==ODT_COMBOBOX){item->itemHeight=px(34);return TRUE;}

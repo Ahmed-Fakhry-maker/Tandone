@@ -2,6 +2,8 @@
 #include <winerror.h>
 #include <ws2tcpip.h>
 #include <wincrypt.h>
+#include <shellapi.h>
+#include <objbase.h>
 #include "google_time.h"
 #include "google_http.h"
 #include "../domain/ntp_time.h"
@@ -32,21 +34,67 @@ DWORD setWindowsUtc(std::int64_t milliseconds) {
     if(!SetSystemTime(&utc))return GetLastError();
     return ERROR_SUCCESS;
 }
+DWORD requestClockElevation() {
+    wchar_t executable[32768]{};
+    DWORD length=GetModuleFileNameW(nullptr,executable,32768);
+    if(!length||length>=32768)return ERROR_BAD_PATHNAME;
+    // Run only the clock operation. Never pass a caller-supplied timestamp or data folder.
+    SHELLEXECUTEINFOW launch{};
+    launch.cbSize=sizeof(launch);
+    launch.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_DDEWAIT|SEE_MASK_FLAG_NO_UI;
+    launch.lpVerb=L"runas";
+    launch.lpFile=executable;
+    launch.lpParameters=clockHelperSwitch;
+    launch.nShow=SW_HIDE;
+    HRESULT initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    DWORD result=ERROR_GEN_FAILURE;
+    if(!ShellExecuteExW(&launch))result=GetLastError();
+    else if(launch.hProcess) {
+        DWORD wait=WaitForSingleObject(launch.hProcess,45000);
+        if(wait==WAIT_OBJECT_0) {
+            if(!GetExitCodeProcess(launch.hProcess,&result))result=GetLastError();
+        }else result=wait==WAIT_TIMEOUT?ERROR_TIMEOUT:GetLastError();
+        CloseHandle(launch.hProcess);
+    }
+    if(SUCCEEDED(initialized))CoUninitialize();
+    return result;
+}
+bool needsPermission(DWORD error) {
+    return error==ERROR_PRIVILEGE_NOT_HELD||error==ERROR_ACCESS_DENIED||error==ERROR_NOT_ALL_ASSIGNED;
+}
 }
 ComputerClockResult correctComputerClock(const GoogleClockReading& reading,std::int64_t computerMilliseconds,
-    const std::function<DWORD(std::int64_t)>& setUtc) {
+    const std::function<DWORD(std::int64_t)>& setUtc,const std::function<DWORD()>& requestElevation) {
     ComputerClockResult result;
     // Never set Windows from computer fallback, retained offline time, or an old sample.
     if(!reading.synchronized||reading.syncing||!reading.error.empty()||reading.sampleAgeMilliseconds>10000||
         reading.utcMilliseconds<946684800000LL||reading.utcMilliseconds>4102444800000LL)return result;
     const std::int64_t tolerance=reading.httpsFallback?5000:2000;
     auto difference=computerMilliseconds-reading.utcMilliseconds;
-    if(difference>-tolerance&&difference<tolerance){result.status=ComputerClockStatus::Matched;return result;}
+    if(!reading.forceWindows&&difference>-tolerance&&difference<tolerance){result.status=ComputerClockStatus::Matched;return result;}
     result.error=setUtc(reading.utcMilliseconds);
+    if(reading.forceWindows&&needsPermission(result.error)&&requestElevation)
+        result.error=requestElevation();
     result.status=result.error==ERROR_SUCCESS?ComputerClockStatus::Corrected:
-        (result.error==ERROR_PRIVILEGE_NOT_HELD||result.error==ERROR_ACCESS_DENIED||result.error==ERROR_NOT_ALL_ASSIGNED)?
-        ComputerClockStatus::PermissionRequired:ComputerClockStatus::Failed;
+        result.error==ERROR_CANCELLED?ComputerClockStatus::Cancelled:
+        needsPermission(result.error)?ComputerClockStatus::PermissionRequired:ComputerClockStatus::Failed;
     return result;
+}
+DWORD runClockHelper() {
+    // Approval may take a while. Fetch a fresh sample after it, with no recursive elevation.
+    GoogleClock source;
+    source.sync();
+    const auto start=ticks();
+    while(ticks()-start<30000) {
+        auto reading=source.read();
+        if(!reading.syncing) {
+            reading.forceWindows=true;
+            auto result=correctComputerClock(reading,systemMilliseconds(),setWindowsUtc);
+            return result.status==ComputerClockStatus::NotChecked?ERROR_INVALID_TIME:result.error;
+        }
+        Sleep(25);
+    }
+    return ERROR_TIMEOUT;
 }
 struct GoogleClock::State {
     CRITICAL_SECTION lock;
@@ -55,7 +103,7 @@ struct GoogleClock::State {
     bool busy=false,attempted=false,httpsFallback=false;
     std::uint64_t nextAttempt=0;
     std::wstring error;
-    bool correctWindowsTime=false;
+    bool correctWindowsTime=false,forceWindows=false;
     ComputerClockResult computerClock;
     explicit State(bool correct):correctWindowsTime(correct){InitializeCriticalSection(&lock);}
     ~State(){DeleteCriticalSection(&lock);}
@@ -109,7 +157,14 @@ struct GoogleClock::State {
             GoogleClockReading reading;reading.synchronized=true;reading.httpsFallback=httpsFallback;
             auto now=ticks();reading.sampleAgeMilliseconds=now-receivedAt;
             reading.utcMilliseconds=sample+static_cast<std::int64_t>(reading.sampleAgeMilliseconds);
-            computerClock=correctComputerClock(reading,systemMilliseconds(),setWindowsUtc);
+            reading.forceWindows=self->forceWindows;
+            computerClock=correctComputerClock(reading,systemMilliseconds(),setWindowsUtc,requestClockElevation);
+            if(reading.forceWindows&&computerClock.status==ComputerClockStatus::Corrected) {
+                const auto expected=sample+static_cast<std::int64_t>(ticks()-receivedAt);
+                const auto difference=systemMilliseconds()-expected;
+                if(difference>2000||difference< -2000)
+                    computerClock={ComputerClockStatus::Failed,ERROR_TIME_SKEW};
+            }
         }
         EnterCriticalSection(&self->lock);
         if(sample){self->anchor.set(sample,receivedAt);self->httpsFallback=httpsFallback;self->error.clear();}else self->error=error;
@@ -121,9 +176,11 @@ struct GoogleClock::State {
 };
 GoogleClock::GoogleClock(bool correctWindowsTime):state_(std::make_shared<State>(correctWindowsTime)){}
 GoogleClock::~GoogleClock(){state_->cancel.store(true);}
-void GoogleClock::sync(bool force) {
+void GoogleClock::sync(ClockSync mode) {
     auto now=ticks();EnterCriticalSection(&state_->lock);
-    if(state_->busy||(!force&&state_->attempted&&now<state_->nextAttempt)){LeaveCriticalSection(&state_->lock);return;}
+    if(state_->busy||(mode==ClockSync::Scheduled&&state_->attempted&&now<state_->nextAttempt)){LeaveCriticalSection(&state_->lock);return;}
+    state_->forceWindows=mode==ClockSync::ForceWindows&&state_->correctWindowsTime;
+    state_->computerClock={};
     state_->busy=true;state_->attempted=true;LeaveCriticalSection(&state_->lock);
     auto argument=new std::shared_ptr<State>(state_);HANDLE thread=CreateThread(nullptr,0,State::run,argument,0,nullptr);
     if(thread)CloseHandle(thread);
@@ -134,6 +191,7 @@ GoogleClockReading GoogleClock::read()const {
     value.synchronized=state_->anchor.available();value.syncing=state_->busy;value.error=state_->error;value.httpsFallback=state_->httpsFallback;
     value.utcMilliseconds=value.synchronized?state_->anchor.now(now):systemMilliseconds();
     value.sampleAgeMilliseconds=value.synchronized?state_->anchor.age(now):0;
+    value.forceWindows=state_->forceWindows;
     value.computerClock=state_->computerClock;LeaveCriticalSection(&state_->lock);
     return value;
 }

@@ -24,6 +24,16 @@ rejected. A reminder already in the past appears shortly after saving.
 Search works within the current view. Important shows unfinished starred tasks;
 Completed shows finished tasks. Large lists use pages of 128 tasks.
 
+PRAYER TIMES
+Choose Prayer times in the sidebar. Type your city, select a match, and choose
+Show prayer times. The sidebar shows the next prayer. Open the timetable for
+all five prayers, the time remaining and tomorrow's Fajr after Isha.
+
+Times use the selected city's time zone. Change location lets you change the
+city, calculation method or Asr setting, or forget the saved location.
+City search and calculations work offline. Check your local timetable for
+differences in calculation methods.
+
 OPTIONAL GOOGLE CALENDAR
 For complete OAuth setup, troubleshooting, notifications, and instructions for
 other users, open GOOGLE_CALENDAR_SETUP.txt beside Tandone.exe.
@@ -68,9 +78,14 @@ time zone set to Cairo. Task dates support 1971-01-01 through 2999-12-31.
 Fresh Google time automatically corrects the Windows date and time when the
 difference is at least 2 seconds (5 seconds with HTTPS). The time zone stays as set.
 Offline or stale time never changes Windows. Calendar shows the correction result.
-If permission is required, close Tandone and reopen with Run as administrator.
-There is no automatic elevation prompt or installed service. Task reminders use
-Windows time and are rechecked after correction; missed reminders can appear immediately.
+To set the Windows taskbar clock and date immediately, choose Force sync Windows
+beside the live clock at the top of Calendar. It uses fresh Google time even for
+tiny differences. Selecting a task date never changes the Windows clock.
+Approve the Windows prompt if asked. Approval applies to this correction only.
+Check the result below the clock. For automatic corrections without prompts,
+run Tandone as administrator if Windows requires permission.
+Task reminders use Windows time and are rechecked after correction.
+Missed reminders can appear immediately.
 Reminders require Tandone to stay open, and Windows scheduling can delay delivery.
 
 STOPWATCH

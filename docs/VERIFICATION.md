@@ -1,5 +1,23 @@
 # Verification results
 
+## Prayer times — 12 December 2026
+
+The regular and portable releases contain the tested executable with SHA-256 `C668BD302A541D6940C7E6C053A032169126C83574D31A60C9D50A8EC124AAA7`. Both archives passed file and content checks. The portable smoke test passed startup, relocation, task persistence, marker compatibility and database integrity. All existing calendar, clock, core and power suites passed alongside the new prayer tests.
+
+The prayer tests cover the five boundaries, tomorrow's Fajr, an Isha past midnight, standard and Hanafi Asr, the start of Ramadan, polar day, summer twilight, the date line, daylight saving, fractional UTC offsets, location search and preference persistence. All five displayed times in Cairo on 12 December matched the [Egyptian-method timetable published by Online Hijri](https://onlinehijri.com/en/prayer-times/cairo/monthly) to the minute.
+
+A separate check exercised all 34,274 entries across 127 Windows zones on four dates in 2026. Of 137,096 city and date pairs, 84 high-latitude cases returned unavailable. All other schedules had ordered prayer times and a local solar noon on the requested date. This checks consistency across the data set. Local timetables can still vary.
+
+Native checks at 125% scaling used disposable data folders. They covered first use, empty results, Cairo selection, canceling a change, switching to Obour, restoring it on launch, forgetting the location, and switching to New York after Isha. The New York view showed the previous local date relative to Cairo and the next day's Fajr. The compact sidebar and resized prayer window were checked for clipping.
+
+With 10,001 synthetic tasks, page and filter changes and a city change, the three-minute run peaked at **19,017,728 bytes** of working set. A 57.52-second sample during that run recorded 6,172,672 bytes of peak private committed memory. The visible countdown advanced twice across minute boundaries. The prayer window was hidden for the last part of the run. An earlier run recorded a 27,897,856-byte lifetime peak, but the Windows clock changed during that run, so the repeat used a monotonic stopwatch. Both peaks were below 50,000,000 bytes.
+
+## Force sync Windows — 12 December 2026
+
+The regular and portable executables match the tested build with SHA-256 `3C50B29C0CAACA386A5F33E28DBB72821DA4749D6002C8E13B724931261217AD`. All 48 clock, 107 core, 111 Calendar and 34 power checks passed, along with the date suite and portable startup and relocation check. The new clock tests use a simulated setter and approval callback to cover small and zero drift, cancellation, permission failures, and stale or unavailable time.
+
+Native accessibility inspection in an isolated portable copy confirmed **Force sync Windows** at the top of Calendar, a live Google NTP connection and a clock difference requiring permission. The test did not approve elevation or change the Windows clock. The successful elevated write and the resulting Windows taskbar display still need live confirmation.
+
 ## Automatic Windows date and time correction — 12 December 2026
 
 The main app now checks Google time at startup, every five minutes while running (including minimized with Calendar closed), and after resume or Windows-time changes. It shares the same clock with Calendar and corrects the Windows UTC date/time after successful fresh samples when drift reaches two seconds for NTP or five seconds for HTTPS. The existing time zone stays in place. Permission errors are reported in Calendar; Run as administrator is needed on accounts without system-time privilege.

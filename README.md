@@ -66,7 +66,17 @@ Umm al-Qura uses bundled month data for **1900-04-30 through 2077-11-16** (1318â
 
 Tandone automatically contacts **Google Public NTP (`time.google.com`, UDP 123)** at startup and every five minutes while the app is running, including when minimized or the calendar is closed. It checks again after computer sleep or a Windows clock change. **Sync Google** retries immediately. If NTP is blocked, the clock can use Google's HTTPS response time, labeled as lower precision: HTTPS timestamps have one-second resolution, and network latency affects accuracy. Status text identifies successful Google synchronization, a retained earlier Google sample while offline, or computer-time fallback when no Google sample is available. Google sign-in is not required.
 
-After each successful sync, Tandone compares the fresh Google time with Windows and automatically corrects **both the Windows date and time** if the difference is at least two seconds (five seconds for lower-precision HTTPS time). It uses UTC and keeps the existing Windows time zone. Offline, failed, and stale samples never change Windows time. **Windows must allow Tandone to change the system clock. If Calendar says permission is required, close Tandone and reopen it with Run as administrator.** The app does not automatically request elevation or install a service. Calendar reports whether Windows time matched, was corrected, or correction failed. Task reminders continue to use Windows system time and are rechecked when it changes; a forward correction can make missed reminders appear immediately. Second precision in task storage does not guarantee exact notification delivery.
+To set the Windows taskbar clock and date immediately, open **Calendar** and choose **Force sync Windows** beside the live clock. Tandone gets fresh Google time and applies it to Windows even when the difference is less than a second. The selected task date and time are never used. If Windows asks for administrator approval, approve the prompt to allow this one correction. Tandone refreshes the time after approval and checks the result. The status below the clock shows whether the sync succeeded, was canceled, or failed.
+
+Automatic checks and **Sync Google** apply a correction when the clocks differ by at least two seconds (five seconds with HTTPS). They never prompt. If Windows requires permission for automatic corrections, run Tandone as administrator. Both modes keep the existing Windows time zone and skip corrections when fresh Google time is unavailable. Task reminders use Windows system time and are rechecked when it changes. A forward correction can make missed reminders appear immediately.
+
+## Prayer times
+
+Open **Prayer times** in the sidebar, type your city in English, select a match and choose **Show prayer times**. Use a nearby city if yours is missing. The sidebar shows the next prayer and its local start time. Open the timetable for Fajr, Dhuhr, Asr, Maghrib and Isha, the time remaining and the city's current date and time. After Isha, the next prayer is tomorrow's Fajr. No prayer alarms are set.
+
+**Change location** lets you switch cities, choose a calculation method, select Standard or Hanafi Asr, or **Forget location**. Automatic uses the Egyptian method in Egypt, Umm al-Qura in Saudi Arabia, ISNA in the US and Canada, Karachi in Pakistan, India and Bangladesh, and Muslim World League elsewhere. Standard Asr is the default. Times are estimates for the city center. Check the method against your local mosque's timetable.
+
+City search and prayer calculations run offline. Tandone saves the selected city ID and calculation options in `prayer.ini` beside the task database, including on portable drives. No location is requested from Windows or sent over the network. The app uses its existing clock and the selected city's Windows time zone, including daylight-saving changes. It uses an angle-based rule for long summer twilight and shows when a full schedule is unavailable, such as during polar day.
 
 ## Stopwatch
 
@@ -129,7 +139,7 @@ The [implemented architecture](docs/GOOGLE_CALENDAR_INTEGRATION.md) uses one laz
 
 ## Memory verification
 
-The acceptance limit is **50,000,000 bytes of total process working set**, including the operating system's recorded lifetime peak. It is not the smaller private-working-set number shown by some Task Manager views. The app launches no helper processes.
+The acceptance limit is **50,000,000 bytes of total process working set**, including the operating system's recorded lifetime peak. It is not the smaller private-working-set number shown by some Task Manager views. A manual clock correction that needs administrator approval briefly runs a second copy of Tandone for that operation. The main process measurement excludes that copy.
 
 To repeat the large-data check, use only the disposable development executable:
 

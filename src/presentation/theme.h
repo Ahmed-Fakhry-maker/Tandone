@@ -57,7 +57,7 @@ inline void label(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLOR
         flags | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old);
 }
-enum class Icon { Check, List, Star, Search, Plus, Trash, Pencil, Chevron, Info, Stopwatch, Calendar, Power };
+enum class Icon { Check, List, Star, Search, Plus, Trash, Pencil, Chevron, Info, Stopwatch, Calendar, Power, Moon };
 inline void icon(HDC dc, Icon kind, float x, float y, float size, COLORREF foreground, bool solid = false) {
     using namespace Gdiplus;
     Graphics graphics(dc); graphics.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -65,6 +65,13 @@ inline void icon(HDC dc, Icon kind, float x, float y, float size, COLORREF foreg
     pen.SetStartCap(LineCapRound); pen.SetEndCap(LineCapRound); pen.SetLineJoin(LineJoinRound);
     auto line = [&](float x1, float y1, float x2, float y2) { graphics.DrawLine(&pen, x+x1*size, y+y1*size, x+x2*size, y+y2*size); };
     switch (kind) {
+    case Icon::Moon:
+        graphics.DrawBezier(&pen,x+size*.60f,y+size*.10f,x-size*.02f,y+size*.01f,
+            x-size*.05f,y+size*.89f,x+size*.51f,y+size*.90f);
+        graphics.DrawBezier(&pen,x+size*.51f,y+size*.90f,x+size*.70f,y+size*.90f,
+            x+size*.84f,y+size*.77f,x+size*.90f,y+size*.62f);
+        graphics.DrawBezier(&pen,x+size*.90f,y+size*.62f,x+size*.54f,y+size*.70f,
+            x+size*.37f,y+size*.33f,x+size*.60f,y+size*.10f);break;
     case Icon::Power:
         graphics.DrawArc(&pen,x+size*.15f,y+size*.15f,size*.7f,size*.7f,-55.f,290.f);
         line(.5f,.06f,.5f,.48f);break;
