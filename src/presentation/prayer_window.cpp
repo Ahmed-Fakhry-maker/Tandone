@@ -20,7 +20,7 @@ enum { SearchCity=1001, Results, Method, School, Apply, Cancel, Forget, Change, 
        Reminder=1050, Preview, FirstRow=1100 };
 const int reminderMinutes[]={0,5,10,15,30};
 const wchar_t* reminderNames[]={L"Off",L"5 minutes before",L"10 minutes before",L"15 minutes before",L"30 minutes before"};
-const wchar_t* adhan=L"\u0627\u0644\u0623\u0630\u0627\u0646";
+const wchar_t* adhan=L"\u0623\u0630\u0627\u0646 \u0627\u0644\u0634\u064a\u062e \u0639\u0644\u064a \u0627\u0644\u0645\u0644\u0627";
 const wchar_t* names[]={L"Fajr",L"Dhuhr",L"Asr",L"Maghrib",L"Isha"};
 const wchar_t* periods[]={L"Dawn",L"Noon",L"Afternoon",L"Sunset",L"Night"};
 const wchar_t* methods[]={L"Automatic by city",L"Muslim World League",L"Egyptian General Authority of Survey",
