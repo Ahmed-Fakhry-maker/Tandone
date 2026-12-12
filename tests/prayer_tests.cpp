@@ -1,5 +1,6 @@
 #include "../src/platform/prayer_location.h"
 #include "../src/platform/task_time.h"
+#include "../src/application/prayer_reminder.h"
 #include <iostream>
 
 using namespace dayapp;
@@ -48,6 +49,29 @@ void calculations() {
     auto apia=calculate(june,780,{-13.83,-171.75,WorldLeague,false});
     expect(apia.available&&std::abs(apia.utc[Dhuhr]-midnight(june)+3600)<3600,"West of the date line");
 }
+void reminders() {
+    auto times=schedule(gregorianDay({2026,12,12}),120,{30.06263,31.24967,Egyptian,false});
+    ReminderState state;
+    for(int i=0;i<Count;++i) {
+        auto time=times.today.utc[i];
+        expect(state.due(times,time-301,5).index<0,"No early prayer reminder");
+        auto event=state.due(times,time-300,5);
+        expect(event.index==i&&event.utc==time,"Every prayer at the lead boundary");
+        expect(state.due(times,time-1,5).index==i,"Late tick still before prayer");
+        expect(state.due(times,time,5).index<0,"No reminder at or after prayer time");
+        expect(state.due(times,time-300,0).index<0,"Disabled reminders");
+        state.acknowledge(event);
+        expect(state.due(times,time-300,5).index<0,"Acknowledged reminder does not repeat");
+        expect(state.due(times,time-60,5).index<0,"Clock rollback cannot repeat reminder");
+    }
+    auto tomorrow=times.tomorrow.utc[Fajr];
+    expect(state.due(times,tomorrow-300,5).utc==tomorrow,"Next day's reminders rearm");
+    expect(ReminderState{}.due(times,tomorrow-600,10).utc==tomorrow,"Chosen lead time");
+    auto late=schedule(gregorianDay({2026,6,21}),180,{60.17,24.94,WorldLeague,false});
+    auto isha=late.previous.utc[Isha];
+    expect(ReminderState{}.due(late,isha-300,5).utc==isha,"Previous day's Isha crossing midnight");
+    expect(ReminderState{}.due({},tomorrow-300,5).index<0,"Unavailable schedules never alert");
+}
 void locations() {
     expect(findCities(L"   ").empty()&&findCities(L"Nowhere-12345").empty(),"Empty and missing cities");
     expect(findCities(L"a").size()==40,"Bounded city search");
@@ -74,6 +98,19 @@ void locations() {
     savePreference(file,{cairo,Karachi,true});
     auto saved=loadPreference(file);
     expect(saved.city.id==cairo.id&&saved.method==Karachi&&saved.hanafi,"Restored location and method");
+    expect(saved.reminderMinutes==15,"Existing preferences default to fifteen minutes before");
+    saved.reminderMinutes=10;
+    savePreference(file,saved);
+    auto event=schedule(gregorianDay({2026,12,12}),120,saved.settings()).today.utc[Fajr];
+    savePrayerDelivery(file,Fajr,event);
+    saved=loadPreference(file);
+    expect(saved.reminderMinutes==10&&saved.reminders.delivered[Fajr]==event,"Reminder and delivery survive restart");
+    expect(saved.reminders.due(schedule(gregorianDay({2026,12,12}),120,saved.settings()),event-300,15).index<0,
+           "Restart cannot repeat delivered prayer");
+    saved.reminderMinutes=0;savePreference(file,saved);
+    expect(loadPreference(file).reminderMinutes==0,"Disabled reminder persists");
+    WritePrivateProfileStringW(L"Prayer",L"ReminderMinutes",L"-99",file);
+    expect(loadPreference(file).reminderMinutes==15,"Invalid reminder lead falls back safely");
     savePreference(file,{});
     expect(!loadPreference(file).city.id,"Forget location");
     WritePrivateProfileStringW(L"Prayer",L"Location",L"360630 500 1",file);
@@ -82,8 +119,8 @@ void locations() {
 }
 int main() {
     try {
-        calculations();locations();
-        std::cout<<"PASS: Prayer calculations, next prayer, city search, time zones and saved settings.\n";
+        calculations();reminders();locations();
+        std::cout<<"PASS: Prayer calculations, reminders, next prayer, city search, time zones and saved settings.\n";
     } catch(const std::exception& e) {
         std::cerr<<"FAIL: "<<e.what()<<"\n";
         return 1;

@@ -11,7 +11,7 @@ add_library(tandone_calendar src/application/calendar_sync_service.cpp src/infra
 target_link_libraries(tandone_calendar PUBLIC tandone_core advapi32 ws2_32 shell32)
 add_executable(Tandone WIN32 src/main.cpp src/presentation/window.cpp src/presentation/message_dialog.cpp src/presentation/stopwatch_window.cpp src/presentation/calendar_window.cpp src/presentation/local_calendar_window.cpp src/presentation/prayer_window.cpp src/platform/prayer_location.cpp src/presentation/power_window.cpp src/platform/power_control.cpp src/platform/google_time.cpp resources/app.rc)
 target_include_directories(Tandone PRIVATE resources)
-target_link_libraries(Tandone PRIVATE tandone_core tandone_calendar comctl32 comdlg32 gdiplus gdi32 user32 shell32 ole32 uuid uxtheme)
+target_link_libraries(Tandone PRIVATE tandone_core tandone_calendar comctl32 comdlg32 gdiplus gdi32 user32 shell32 ole32 uuid uxtheme winmm)
 if(MINGW)
     target_link_options(Tandone PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

@@ -12,6 +12,7 @@ public:
     ~PrayerWindow();
     void attach(HWND button);
     void tick();
+    void remind(HWND owner);
     void show(HWND owner);
     bool translate(MSG& message);
     const std::wstring& summary() const;

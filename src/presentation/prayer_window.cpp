@@ -1,5 +1,7 @@
 #include "prayer_window.h"
 #include "theme.h"
+#include "message_dialog.h"
+#include "../platform/adhan_audio.h"
 #include "../platform/google_time.h"
 #include "../platform/prayer_location.h"
 #include "../platform/task_time.h"
@@ -14,7 +16,11 @@
 
 namespace dayapp {
 namespace {
-enum { SearchCity=1001, Results, Method, School, Apply, Cancel, Forget, Change, Banner, FirstRow };
+enum { SearchCity=1001, Results, Method, School, Apply, Cancel, Forget, Change, Banner,
+       Reminder=1050, Preview, FirstRow=1100 };
+const int reminderMinutes[]={0,5,10,15,30};
+const wchar_t* reminderNames[]={L"Off",L"5 minutes before",L"10 minutes before",L"15 minutes before",L"30 minutes before"};
+const wchar_t* adhan=L"\u0627\u0644\u0623\u0630\u0627\u0646";
 const wchar_t* names[]={L"Fajr",L"Dhuhr",L"Asr",L"Maghrib",L"Isha"};
 const wchar_t* periods[]={L"Dawn",L"Noon",L"Afternoon",L"Sunset",L"Night"};
 const wchar_t* methods[]={L"Automatic by city",L"Muslim World League",L"Egyptian General Authority of Survey",
@@ -52,6 +58,7 @@ struct PrayerWindow::Impl {
     HWND results=nullptr,empty=nullptr,methodLabel=nullptr,method=nullptr,schoolLabel=nullptr,school=nullptr;
     HWND apply=nullptr,cancel=nullptr,forget=nullptr,status=nullptr;
     HWND change=nullptr,city=nullptr,date=nullptr,banner=nullptr,rows[prayer::Count]{},note=nullptr;
+    HWND reminderLabel=nullptr,reminder=nullptr,preview=nullptr;
     HFONT normal=nullptr,title=nullptr,bold=nullptr,smallFont=nullptr;
     HBRUSH canvas=nullptr,surface=nullptr;
     ui::Palette palette;
@@ -151,7 +158,7 @@ struct PrayerWindow::Impl {
             ShowWindow(c,editing?SW_SHOWNA:SW_HIDE);
         ShowWindow(forget,editing&&choice.city.id?SW_SHOWNA:SW_HIDE);
         ShowWindow(empty,SW_HIDE);
-        for(HWND c:{city,date,change,banner,note})ShowWindow(c,editing?SW_HIDE:SW_SHOWNA);
+        for(HWND c:{city,date,change,banner,note,reminderLabel,reminder,preview})ShowWindow(c,editing?SW_HIDE:SW_SHOWNA);
         for(HWND c:rows)ShowWindow(c,editing?SW_HIDE:SW_SHOWNA);
         layout();
     }
@@ -166,10 +173,35 @@ struct PrayerWindow::Impl {
     }
     void display() {
         mode(false);
+        for(int i=0;i<5;++i)if(reminderMinutes[i]==choice.reminderMinutes)SendMessageW(reminder,CB_SETCURSEL,i,0);
         tick();
         SetFocus(change);
     }
+    void remind(HWND owner) {
+        if(!problem.empty()||!choice.city.id||!choice.reminderMinutes||
+           (window&&(!IsWindowEnabled(window)||(editing&&IsWindowVisible(window)))))return;
+        auto event=choice.reminders.due(times,clock.read().utcMilliseconds/1000,choice.reminderMinutes);
+        if(event.index<0)return;
+        auto local=zone.local(event.utc);
+        std::wstring body=std::wstring(names[event.index])+L" at "+hhmm(local)+L"\r\n"+choice.city.name+
+            L"\r\n\r\n"+remaining(event.utc-clock.read().utcMilliseconds/1000)+
+            L".\r\n\r\nPress OK to dismiss and stop the Adhan.";
+        AdhanAudio audio;
+        if(!audio.play())body+=L"\r\nThe Adhan audio could not be played on this computer.";
+        bool shown=ui::showMessage(window&&IsWindowVisible(window)?window:owner,adhan,adhan,body);
+        audio.stop();
+        if(shown) {
+            choice.reminders.acknowledge(event);
+            prayer::savePrayerDelivery(file,event.index,event.utc);
+        }
+    }
     void command(int id) {
+        if(id==Preview) {
+            AdhanAudio audio;
+            bool playing=audio.play();
+            ui::showMessage(window,adhan,adhan,playing?L"Adhan preview. Press OK to stop.":L"The Adhan audio could not be played on this computer.",!playing);
+            return;
+        }
         if(id==Change){setup();return;}
         if(id==Cancel) {
             if(choice.city.id&&problem.empty())display();
@@ -177,7 +209,8 @@ struct PrayerWindow::Impl {
         }
         if(id==Forget) {
             prayer::savePreference(file,{});
-            choice={};problem.clear();day=0;
+            auto delivered=choice.reminders;
+            choice={};choice.reminders=delivered;problem.clear();day=0;
             tick();setup();
         }
         if(id!=Apply)return;
@@ -185,6 +218,8 @@ struct PrayerWindow::Impl {
         if(index>=matches.size()){SetFocus(search);return;}
         prayer::Preference selected{matches[index],static_cast<prayer::Method>(SendMessageW(method,CB_GETCURSEL,0,0)),
                                     SendMessageW(school,CB_GETCURSEL,0,0)==1};
+        selected.reminderMinutes=choice.reminderMinutes;
+        selected.reminders=choice.reminders;
         prayer::CityClock selectedZone;
         selectedZone.select(selected.city.zone);
         prayer::savePreference(file,selected);
@@ -245,6 +280,10 @@ struct PrayerWindow::Impl {
         banner=control(L"STATIC",L"",Banner,SS_OWNERDRAW);
         for(int i=0;i<prayer::Count;++i)rows[i]=control(L"STATIC",L"",FirstRow+i,SS_OWNERDRAW);
         note=label(L"");
+        reminderLabel=label((std::wstring(adhan)+L" reminder (keep Tandone open)").c_str());
+        reminder=control(L"COMBOBOX",L"",Reminder,WS_TABSTOP|CBS_DROPDOWNLIST);
+        for(auto text:reminderNames)SendMessageW(reminder,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text));
+        preview=button(L"Preview Adhan",Preview);
         theme();fonts();
     }
     void layout() {
@@ -267,9 +306,11 @@ struct PrayerWindow::Impl {
             place(change,width-150,17,150,37);
             place(city,0,63,width,24);place(date,0,90,width,23);
             place(banner,0,125,width,84);
-            int step=std::min(66,(h-290)/prayer::Count);
+            int step=std::min(66,(h-374)/prayer::Count);
             for(int i=0;i<prayer::Count;++i)place(rows[i],0,222+i*step,width,step-4);
             place(note,0,232+prayer::Count*step,width,49);
+            place(reminderLabel,0,h-86,width,22);
+            place(reminder,0,h-60,width-162,150);place(preview,width-150,h-62,150,36);
         }
         // Owner-drawn statics retain their old pixels on a shrink unless invalidated.
         RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
@@ -313,14 +354,25 @@ struct PrayerWindow::Impl {
         switch(message) {
         case WM_CREATE:controls();return 0;
         case WM_SIZE:if(note&&!IsIconic(window))layout();return 0;
-        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={px(500),px(526)};return 0;
+        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={px(500),px(610)};return 0;
         case WM_DPICHANGED:{
             dpi=HIWORD(w);fonts();auto r=reinterpret_cast<RECT*>(l);
             SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
             layout();return 0;}
         case WM_THEMECHANGED:case WM_SETTINGCHANGE:theme();return 0;
         case WM_COMMAND:
-            if(LOWORD(w)==SearchCity&&HIWORD(w)==EN_CHANGE)filter();
+            if(LOWORD(w)==Reminder&&HIWORD(w)==CBN_SELCHANGE) {
+                int index=static_cast<int>(SendMessageW(reminder,CB_GETCURSEL,0,0));
+                if(index>=0&&index<5) {
+                    auto selected=choice;selected.reminderMinutes=reminderMinutes[index];
+                    try {prayer::savePreference(file,selected);choice=selected;}
+                    catch(...) {
+                        for(int i=0;i<5;++i)if(reminderMinutes[i]==choice.reminderMinutes)SendMessageW(reminder,CB_SETCURSEL,i,0);
+                        throw;
+                    }
+                }
+            }
+            else if(LOWORD(w)==SearchCity&&HIWORD(w)==EN_CHANGE)filter();
             else if(LOWORD(w)==Results&&HIWORD(w)==LBN_DBLCLK)command(Apply);
             else if(HIWORD(w)==BN_CLICKED)command(LOWORD(w));
             return 0;
@@ -358,6 +410,7 @@ PrayerWindow::PrayerWindow(GoogleClock& clock,const std::wstring& directory):imp
 PrayerWindow::~PrayerWindow()=default;
 void PrayerWindow::attach(HWND button){impl_->sidebar=button;impl_->restore();}
 void PrayerWindow::tick(){impl_->tick();}
+void PrayerWindow::remind(HWND owner){impl_->remind(owner);}
 const std::wstring& PrayerWindow::summary()const{return impl_->summary;}
 void PrayerWindow::show(HWND owner) {
     if(!impl_->window) {
@@ -372,7 +425,7 @@ void PrayerWindow::show(HWND owner) {
         GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor);
         auto r=monitor.rcWork;
         int width=std::min(impl_->px(564),static_cast<int>(r.right-r.left));
-        int height=std::min(impl_->px(616),static_cast<int>(r.bottom-r.top));
+        int height=std::min(impl_->px(700),static_cast<int>(r.bottom-r.top));
         if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Prayer times - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
             r.left+(r.right-r.left-width)/2,r.top+(r.bottom-r.top-height)/2,width,height,owner,nullptr,instance,impl_.get()))
             throw std::runtime_error("Could not open prayer times.");
@@ -390,7 +443,7 @@ bool PrayerWindow::translate(MSG& message) {
     if(!window||(message.hwnd!=window&&!IsChild(window,message.hwnd)))return false;
     if(message.message==WM_KEYDOWN) {
         HWND focus=GetFocus();
-        if((focus==impl_->method||focus==impl_->school)&&SendMessageW(focus,CB_GETDROPPEDSTATE,0,0))return false;
+        if((focus==impl_->method||focus==impl_->school||focus==impl_->reminder)&&SendMessageW(focus,CB_GETDROPPEDSTATE,0,0))return false;
         if(message.wParam==VK_ESCAPE) {
             if(impl_->editing)impl_->command(Cancel);
             else ShowWindow(window,SW_HIDE);
@@ -399,7 +452,7 @@ bool PrayerWindow::translate(MSG& message) {
         if(message.wParam==VK_DOWN&&focus==impl_->search&&!impl_->matches.empty()){SetFocus(impl_->results);return true;}
         if(message.wParam==VK_RETURN) {
             if(focus==impl_->search||focus==impl_->results)focus=impl_->apply;
-            if(focus==impl_->apply||focus==impl_->cancel||focus==impl_->forget||focus==impl_->change) {
+            if(focus==impl_->apply||focus==impl_->cancel||focus==impl_->forget||focus==impl_->change||focus==impl_->preview) {
                 if(IsWindowEnabled(focus))SendMessageW(focus,BM_CLICK,0,0);
                 return true;
             }

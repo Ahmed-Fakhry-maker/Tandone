@@ -82,7 +82,9 @@ Only the Calendar button requests `ClockSync::ForceWindows`. It skips the drift 
 
 ## Prayer times
 
-The sidebar and the prayer window share the main clock's one-second timer. The selected city determines the local Gregorian day independently of the task calendar and Windows display time zone. The window caches three solar days and compares UTC instants, including an Isha that crosses midnight and the following Fajr. It recalculates at the city's date change or when preferences change. The app has no prayer notification worker.
+The sidebar, prayer window and prayer reminders share the main clock's one-second timer. The selected city determines the local Gregorian day independently of the task calendar and Windows display time zone. The window caches three solar days and compares UTC instants, including an Isha that crosses midnight and the following Fajr. It recalculates at the city's date change or when preferences change. `application/prayer_reminder.h` selects undelivered prayers within the chosen lead window and skips prayers already started. A shared presentation guard prevents overlapping task/prayer reminders. The lead setting and per-prayer delivery watermarks persist in prayer.ini. There is no additional worker or background service.
+
+`platform/adhan_audio.h` streams an embedded CC0 Adhan MP3 through Windows MCI. It extracts to a temporary file for playback and closes the decoder and deletes that file on dismissal or destruction. Playback does not change volume or mute. The dialog title uses الأذان; the timetable provides an Off/5/10/15/30-minute lead selector and a preview button. Audio failures preserve the visual reminder.
 
 The domain uses the [solar equations and conventions documented by PrayTimes](https://praytimes.org/docs/calculation), with a one-minute Dhuhr margin, sunset for Maghrib, rounding to the nearest minute and angle-based twilight limits. Umm al-Qura uses the existing Hijri calendar to select a 90- or 120-minute Isha interval at sunset. When the necessary solar events are absent, the UI reports the schedule as unavailable.
 

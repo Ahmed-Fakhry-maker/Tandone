@@ -153,3 +153,10 @@ tandone.portable in place.
 
 The Windows release contains no sample tasks, tracking, startup registration,
 or background service. Keep Windows updated for system component updates.
+
+PRAYER REMINDERS
+Open Prayer times, select your city, and choose Show prayer times. Adhan audio
+plays 15 minutes before each prayer while Tandone is open, including minimized.
+Change the lead time or choose Off in the timetable. Preview Adhan tests the
+recording. Press OK to dismiss a reminder and stop its audio. Windows volume
+and mute settings apply. Prayers that have already started are skipped.

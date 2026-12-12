@@ -72,12 +72,28 @@ Preference loadPreference(const std::wstring& file) {
         choice={parse(row,end),static_cast<Method>(method),hanafi!=0};
         return false;
     });
+    int minutes=static_cast<int>(GetPrivateProfileIntW(L"Prayer",L"ReminderMinutes",15,file.c_str()));
+    choice.reminderMinutes=minutes==0||minutes==5||minutes==10||minutes==15||minutes==30?minutes:15;
+    for(int i=0;i<Count;++i) {
+        wchar_t delivery[64]{};
+        auto key=L"Delivered"+number(i);
+        GetPrivateProfileStringW(L"Prayer",key.c_str(),L"0",delivery,64,file.c_str());
+        std::wistringstream input(delivery);
+        std::int64_t value=0;
+        if((input>>value)&&value>0)choice.reminders.delivered[i]=value;
+    }
     return choice;
 }
 void savePreference(const std::wstring& file,const Preference& choice) {
     std::wstring value=number(choice.city.id)+L" "+number(static_cast<int>(choice.method))+L" "+number(choice.hanafi);
-    if(!WritePrivateProfileStringW(L"Prayer",L"Location",choice.city.id?value.c_str():nullptr,file.c_str()))
+    if(!WritePrivateProfileStringW(L"Prayer",L"ReminderMinutes",number(choice.reminderMinutes).c_str(),file.c_str())||
+       !WritePrivateProfileStringW(L"Prayer",L"Location",choice.city.id?value.c_str():nullptr,file.c_str()))
         throw std::runtime_error("Could not save the location. Check that your data folder is writable.");
+}
+void savePrayerDelivery(const std::wstring& file,int index,std::int64_t utc) {
+    auto key=L"Delivered"+number(index),value=number(utc);
+    if(!WritePrivateProfileStringW(L"Prayer",key.c_str(),value.c_str(),file.c_str()))
+        throw std::runtime_error("Could not save the prayer reminder. Check that your data folder is writable.");
 }
 
 void CityClock::select(const std::wstring& name) {

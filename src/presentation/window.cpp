@@ -747,7 +747,14 @@ struct MainWindow::Impl {
         case WM_TIMER:
             if(w==1){KillTimer(window,1);query.search=windowText(search);offset=0;refresh(false);}
             else if(w==2)checkReminder();
-            else if(w==4){googleClock.sync();prayers.tick();}
+            else if(w==4){
+                googleClock.sync();prayers.tick();
+                if(!showingReminder&&IsWindowEnabled(window)) {
+                    showingReminder=true;
+                    try {prayers.remind(window);showingReminder=false;}
+                    catch(...) {showingReminder=false;throw;}
+                }
+            }
             else if(w==CalendarSyncService::timerId){calendarSync.tick();calendarWindow.update();if(!calendarSync.busy())refresh();}
             return 0;
         case CalendarSyncService::completedMessage:calendarSync.completed();calendarWindow.update();refresh();return 0;

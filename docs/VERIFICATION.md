@@ -1,5 +1,15 @@
 # Verification results
 
+## Adhan reminders — 12 December 2026
+
+The build passed the prayer suite, 107 core checks, 111 Calendar checks, 48 clock checks, 34 power checks, and the existing civil calendar suite. New prayer checks cover all five lead-time boundaries, disabled reminders, late ticks, expired prayers, midnight-crossing Isha, tomorrow's Fajr, clock rollback suppression, and persisted lead/delivery settings. Existing city preferences default to the requested 15-minute lead.
+
+A disposable portable instance displayed the new reminder selector at 15 minutes, the Arabic label and the preview button. Its Fajr delivery watermark was saved during the lead window. A separate smoke executable using the production audio adapter successfully opened the embedded MP3, started playback and stopped it through Windows MCI outside the sandbox. The sandbox itself denied MCI initialization. Full-length listening, physical speaker output and every minimize/resume environment were not separately verified.
+
+A 12.98-second sample of that small native session recorded a **29,544,448-byte lifetime peak working set**, **20,353,024-byte peak private committed memory**, and 0.016 CPU seconds, below the 50,000,000-byte ceiling. This does not repeat the large-task benchmark. The report is retained in ignored build/adhan-memory.json.
+
+The existing dist/Tandone executable was running and could not be overwritten. Separate updated regular and portable archives were created as dist/Tandone-Adhan-Windows.zip and dist/Tandone-Adhan-Portable-Windows.zip. Their explicit file lists exclude task data; both embedded executables match the tested build, SHA-256 `8F8F2844CC253C2D8E3A055B68C5D40F63FAC15418A656CB0E171CFBE4D37CCE`. The isolated review app was closed; the user's original app was left running.
+
 ## Prayer times — 12 December 2026
 
 The regular and portable releases contain the tested executable with SHA-256 `C668BD302A541D6940C7E6C053A032169126C83574D31A60C9D50A8EC124AAA7`. Both archives passed file and content checks. The portable smoke test passed startup, relocation, task persistence, marker compatibility and database integrity. All existing calendar, clock, core and power suites passed alongside the new prayer tests.
