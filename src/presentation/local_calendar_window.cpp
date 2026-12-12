@@ -97,25 +97,26 @@ struct LocalCalendarWindow::Impl {
         RECT r{};GetClientRect(window,&r);int width=MulDiv(r.right,96,dpi),content=width-48;
         stacked=width<740;
         bool narrow=width<520;
-        panelTop=narrow?212:116;secondPanelTop=panelTop+(stacked?316:0);
+        int introY=narrow?160:stacked?108:66;
+        int introHeight=ui::wrappedTextHeight(intro,dpi,content,44);
+        panelTop=std::max(narrow?212:stacked?164:116,introY+introHeight+8);
+        secondPanelTop=panelTop+(stacked?316:0);
         int below=secondPanelTop+316;
-        int fields=below+64;
+        int gregorianHeight=ui::wrappedTextHeight(gregorianText,dpi,content,27);
+        int hijriHeight=ui::wrappedTextHeight(hijriText,dpi,content,27);
+        int fields=below+gregorianHeight+hijriHeight+10;
         int noteTop=fields+(stacked?132:64);
-        int minimumHeight=noteTop+(stacked?200:145);
-        int height=viewport.begin(window,dpi,minimumHeight);
+        int noteHeight=ui::wrappedTextHeight(note,dpi,content,stacked?96:78);
+        int height=viewport.begin(window,dpi,noteTop+noteHeight+(stacked?116:67));
         panelWidth=stacked?content:(content-24)/2;
         place(heading,24,18,150,40);
         if(narrow) {
-            place(clock,24,64,content,40);place(forceWindows,24,112,content,36);place(intro,24,160,content,44);
+            place(clock,24,64,content,40);place(forceWindows,24,112,content,36);
         } else {
-            place(forceWindows,184,18,188,36);place(clock,width-320,18,296,40);
-            // Mid-size windows use a separate clock row to avoid the title and sync action.
-            if(width<740) {place(clock,24,62,content,40);place(intro,24,108,content,44);panelTop=164;secondPanelTop=panelTop+316;}
-            else place(intro,24,66,content,44);
+            place(forceWindows,184,18,188,36);
+            place(clock,stacked?24:width-320,stacked?62:18,stacked?content:296,40);
         }
-        // All vertical anchors are derived from the final panel positions.
-        below=secondPanelTop+316;fields=below+64;noteTop=fields+(stacked?132:64);
-        height=viewport.begin(window,dpi,noteTop+(stacked?200:145));
+        place(intro,24,introY,content,introHeight);
         for(int p=0;p<2;++p) {
             int x=24+(stacked?0:p*(panelWidth+24)),y=p?secondPanelTop:panelTop;
             place(kind[p],x,y,panelWidth,24);
@@ -125,11 +126,11 @@ struct LocalCalendarWindow::Impl {
                 place(cells[p*42+i],x+left,y+102+i/7*34,right-left-3,31);
             }
         }
-        place(gregorianText,24,below,content,27);place(hijriText,24,below+30,content,27);
+        place(gregorianText,24,below,content,gregorianHeight);place(hijriText,24,below+gregorianHeight+3,content,hijriHeight);
         place(dateLabel,24,fields,stacked?content:panelWidth,21);place(date,24,fields+25,stacked?content:panelWidth,32);
         int timeX=stacked?24:48+panelWidth,timeY=fields+(stacked?66:0);
         place(timeLabel,timeX,timeY,stacked?content:panelWidth,21);place(time,timeX,timeY+25,stacked?content:panelWidth,32);
-        place(note,24,noteTop,content,stacked?96:78);
+        place(note,24,noteTop,content,noteHeight);
         if(stacked) {
             int buttonWidth=(content-12)/2;
             place(today,24,height-101,buttonWidth,36);place(syncClock,36+buttonWidth,height-101,buttonWidth,36);
@@ -175,7 +176,7 @@ struct LocalCalendarWindow::Impl {
         }
         auto greg=L"Selected: "+civil::longDate(civil::gregorianDate(selected))+L"  ("+civil::iso(civil::gregorianDate(selected))+L")";
         auto hijri=L"Hijri: "+ummalqura::description(selected);
-        SetWindowTextW(gregorianText,greg.c_str());SetWindowTextW(hijriText,hijri.c_str());
+        SetWindowTextW(gregorianText,greg.c_str());SetWindowTextW(hijriText,hijri.c_str());if(close)layout();
     }
     void focusDay(int panel){for(int i=panel*42;i<panel*42+42;++i)if(cellDays[i]==selected){SetFocus(cells[i]);break;}}
     void tick() {
@@ -204,13 +205,15 @@ struct LocalCalendarWindow::Impl {
             break;
         case ComputerClockStatus::NotChecked:heading+=L"Fresh Google time unavailable. Windows date and time were left unchanged.";break;
         }
-        if(windowText(intro)!=heading)SetWindowTextW(intro,heading.c_str());
+        bool relayout=windowText(intro)!=heading;
+        if(relayout)SetWindowTextW(intro,heading.c_str());
         std::wstring status;
         if(reading.synchronized)status=reading.error.empty()?(reading.httpsFallback?L"Google HTTPS time synchronized (lower precision than NTP).":L"Google time synchronized (time.google.com)."):L"Using last Google time; reconnect to refresh (Sync Google).";
         else status=reading.syncing?L"Connecting to Google time; showing computer time until synchronized.":L"Google time unavailable; showing computer time. Check Internet and choose Sync Google.";
         status+=L"\r\nForce sync Windows uses Tandone's live clock, regardless of the selected task date.";
         status+=L"\r\nUmm al-Qura: 1900-04-30 to 2077-11-16. Dates outside this range remain Gregorian.";
-        if(windowText(note)!=status)SetWindowTextW(note,status.c_str());
+        if(windowText(note)!=status){SetWindowTextW(note,status.c_str());relayout=true;}
+        if(relayout&&close)layout();
         EnableWindow(syncClock,!reading.syncing);
         EnableWindow(forceWindows,!reading.syncing);
     }

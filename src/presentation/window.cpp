@@ -89,6 +89,9 @@ struct MainWindow::Impl {
     Counts counts;
     int total = 0, offset = 0, dpi = 96, width = 1100, height = 740, rail = 218, mainX = 258;
     int listTop = 365, pageSize = 128;
+    bool compact=false,stackedSearch=false,stackedSchedule=false,stackedActions=false;
+    int rightEdge=0,headerY=35,searchY=57,composerY=165,dateY=230,reminderY=230;
+    int hintY=295,shortcutY=317,countY=339,dateWidth=190,timeX=0;
     std::vector<Task> cache;
     TaskId editingId = 0;
     bool refreshing = false, failed = false, showingReminder = false;
@@ -118,7 +121,8 @@ struct MainWindow::Impl {
         for (HWND control : {searchLabel, inputLabel, statusText, pageText, dueDateLabel, dueTimeLabel, reminderLabel, reminderHint}) if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(smallFont),TRUE);
         if(reminder) { SendMessageW(reminder,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(34)); SendMessageW(reminder,CB_SETITEMHEIGHT,0,px(34)); }
         if(taskListsLabel) SendMessageW(taskListsLabel,WM_SETFONT,reinterpret_cast<WPARAM>(bold),TRUE);
-        if(taskLists) { SendMessageW(taskLists,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(38)); SendMessageW(taskLists,CB_SETITEMHEIGHT,0,px(38)); SendMessageW(taskLists,CB_SETDROPPEDWIDTH,px(240),0); }
+        // Keep the native popup width tied to the field as the layout and DPI change.
+        if(taskLists) { SendMessageW(taskLists,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(38)); SendMessageW(taskLists,CB_SETITEMHEIGHT,0,px(38)); }
         if (list) {
             HIMAGELIST next = ImageList_Create(1, px(88), ILC_COLOR32, 1, 0);
             ListView_SetImageList(list, next, LVSIL_SMALL);
@@ -185,8 +189,8 @@ struct MainWindow::Impl {
         viewport.attach(window,[this]{layout();});
         ShowWindow(cancel,SW_HIDE); refresh(false); SetFocus(input);
     }
-    void place(HWND control, int x, int y, int w, int h) { MoveWindow(control,px(x),px(y),px(w),px(h),TRUE); }
-    int searchWidthForLayout() const { return std::min(230,(width-36-mainX)/2-15); }
+    void place(HWND control, int x, int y, int w, int h) { viewport.place(control,x,y,w,h); }
+    int searchWidthForLayout() const { return stackedSearch?rightEdge-mainX:std::min(230,(rightEdge-mainX)/2-15); }
     void applyControlTheme() {
         // Preserve native date editing, calendar geometry and system accessibility.
         for(HWND combo:{reminder,taskLists}) {
@@ -268,38 +272,62 @@ struct MainWindow::Impl {
         return DefSubclassProc(hwnd,message,w,l);
     }
     void layout() {
-        RECT client{}; GetClientRect(window,&client); width=MulDiv(client.right,96,dpi); height=MulDiv(client.bottom,96,dpi);
-        rail = width < 870 ? 180 : 218; mainX=rail+36;
-        int right=width-36, content=right-mainX;
-        place(taskListsLabel,28,145,rail-48,22); place(taskLists,16,174,rail-32,190);
-        place(about,16,height-67,rail-32,36);
-        int step=std::max(42,std::min(54,(height-390)/5));
-        int toolY=239;
-        for(HWND tool:{stopwatchButton,localCalendarButton,prayerButton,calendarButton,powerButton}) {
-            place(tool,16,toolY,rail-32,std::min(46,step-3));
-            toolY+=step;
+        RECT client{};GetClientRect(window,&client);width=MulDiv(client.right,96,dpi);
+        compact=width<760;rail=width<870?180:218;
+        mainX=compact?24:rail+36;rightEdge=width-(compact?24:36);
+        int content=rightEdge-mainX;
+        stackedSearch=content<620;stackedSchedule=content<520;stackedActions=content<420;
+        headerY=compact?266:35;
+        searchY=stackedSearch?headerY+111:57;
+        int inputLabelY=stackedSearch?searchY+64:136;
+        composerY=inputLabelY+29;dateY=composerY+65;
+        reminderY=dateY+(stackedSchedule?67:0);
+        hintY=reminderY+65;shortcutY=hintY+30;countY=shortcutY+27;
+        int pageY=countY+(stackedSearch?27:-4);
+        listTop=pageY+34;
+        int footer=stackedActions?158:114;
+        height=viewport.begin(window,dpi,std::max(compact?0:640,listTop+180+footer));
+        if(compact) {
+            place(taskListsLabel,200,12,width-224,22);place(taskLists,200,40,width-224,190);
+            int toolWidth=(width-60)/2,index=0;
+            for(HWND tool:{stopwatchButton,localCalendarButton,prayerButton,calendarButton,powerButton,about}) {
+                place(tool,24+(index%2)*(toolWidth+12),100+(index/2)*44,toolWidth,36);++index;
+            }
+        } else {
+            place(taskListsLabel,28,145,rail-48,22);place(taskLists,16,174,rail-32,190);
+            int toolY=239;
+            for(HWND tool:{stopwatchButton,localCalendarButton,prayerButton,calendarButton,powerButton}) {
+                place(tool,16,toolY,rail-32,46);toolY+=54;
+            }
+            place(about,16,height-67,rail-32,36);
         }
-        int searchWidth = std::min(230,content/2-15);
-        place(searchLabel,right-searchWidth,32,searchWidth,18); place(search,right-searchWidth+38,67,searchWidth-54,24);
-        place(inputLabel,mainX,136,content,18);
-        int actionWidth=editingId ? 163 : 124;
-        place(input,mainX+18,178,content-actionWidth-48,28);
-        place(add,right-(editingId?159:116),171,editingId?82:108,43);
-        place(cancel,right-71,171,71,43); ShowWindow(cancel,editingId?SW_SHOW:SW_HIDE);
-        int dateWidth=std::min(190,content-322), timeX=mainX+dateWidth+12, reminderX=timeX+132;
-        place(dueDateLabel,mainX,230,dateWidth,18); place(dueDate,mainX+8,257,dateWidth-16,24);
-        place(dueTimeLabel,timeX,230,120,18); place(dueTime,timeX+8,257,104,24);
-        place(reminderLabel,reminderX,230,right-reminderX,18); place(reminder,reminderX,251,right-reminderX,250);
-        place(reminderHint,mainX,295,content,18);
-        place(list,mainX, listTop,content,height-listTop-114);
-        int listWidth = px(content)-GetSystemMetrics(SM_CXVSCROLL)-2;
-        ListView_SetColumnWidth(list,0,std::max(px(100),listWidth));
-        place(complete,mainX,height-96,90,32); place(edit,mainX+98,height-96,68,32);
-        place(star,mainX+174,height-96,137,32); place(remove,mainX+319,height-96,68,32);
-        place(undo,right-80,height-48,80,30);
-        place(statusText,mainX,height-49,width-mainX-135,30);
-        place(previousPage,right-245,335,86,25); place(pageText,right-157,335,78,25); place(nextPage,right-76,335,76,25);
-        InvalidateRect(window,nullptr,FALSE);
+        int searchWidth=searchWidthForLayout(),searchX=rightEdge-searchWidth;
+        place(searchLabel,searchX,searchY-25,searchWidth,18);place(search,searchX+38,searchY+10,searchWidth-54,24);
+        place(inputLabel,mainX,inputLabelY,content,18);
+        int actionWidth=editingId?163:124;
+        place(input,mainX+18,composerY+13,content-actionWidth-48,28);
+        place(add,rightEdge-(editingId?159:116),composerY+6,editingId?82:108,43);
+        place(cancel,rightEdge-71,composerY+6,71,43);ShowWindow(cancel,editingId?SW_SHOW:SW_HIDE);
+        dateWidth=stackedSchedule?content-132:std::min(190,content-322);timeX=mainX+dateWidth+12;
+        int reminderX=stackedSchedule?mainX:timeX+132;
+        place(dueDateLabel,mainX,dateY,dateWidth,18);place(dueDate,mainX+8,dateY+27,dateWidth-16,24);
+        place(dueTimeLabel,timeX,dateY,120,18);place(dueTime,timeX+8,dateY+27,104,24);
+        place(reminderLabel,reminderX,reminderY,rightEdge-reminderX,18);place(reminder,reminderX,reminderY+21,rightEdge-reminderX,250);
+        place(reminderHint,mainX,hintY,content,30);
+        place(list,mainX,listTop,content,height-listTop-footer);
+        ListView_SetColumnWidth(list,0,std::max(px(100),px(content)-GetSystemMetrics(SM_CXVSCROLL)-2));
+        int actionY=height-(stackedActions?140:96);
+        if(stackedActions) {
+            int buttonWidth=(content-12)/2;
+            place(complete,mainX,actionY,buttonWidth,34);place(edit,mainX+buttonWidth+12,actionY,buttonWidth,34);
+            place(star,mainX,actionY+44,buttonWidth,34);place(remove,mainX+buttonWidth+12,actionY+44,buttonWidth,34);
+        } else {
+            place(complete,mainX,actionY,90,32);place(edit,mainX+98,actionY,68,32);
+            place(star,mainX+174,actionY,137,32);place(remove,mainX+319,actionY,68,32);
+        }
+        place(undo,rightEdge-80,height-48,80,30);place(statusText,mainX,height-49,content-92,30);
+        place(previousPage,rightEdge-245,pageY,86,25);place(pageText,rightEdge-157,pageY,78,25);place(nextPage,rightEdge-76,pageY,76,25);
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
     Task* taskAt(int index) {
         // Native accessibility providers may materialize one object per list row.
@@ -351,7 +379,7 @@ struct MainWindow::Impl {
             InvalidateRect(statusText,nullptr,TRUE);
             NotifyWinEvent(EVENT_OBJECT_NAMECHANGE,statusText,OBJID_CLIENT,CHILDID_SELF);
         }
-        RECT footer=rect(mainX,height-56,width-mainX-130,44); InvalidateRect(window,&footer,FALSE);
+        RECT footer=rect(mainX,height-56-viewport.offset(),rightEdge-mainX-92,44); InvalidateRect(window,&footer,FALSE);
     }
     void report(const std::exception& error) {
         std::wstring text;
@@ -583,37 +611,43 @@ struct MainWindow::Impl {
         if(selected&&GetFocus()==list) { RECT focus=row;InflateRect(&focus,-px(3),-px(3));DrawFocusRect(draw.nmcd.hdc,&focus); }
     }
     void paint(HDC dc) {
-        RECT client{};GetClientRect(window,&client);fill(dc,client,palette.canvas);fill(dc,rect(0,0,rail,height),palette.rail);
-        RECT logo=rect(24,35,36,36);rounded(dc,logo,static_cast<float>(px(11)),palette.accent,palette.accent,false);
-        icon(dc,Icon::Check,static_cast<float>(px(32)),static_cast<float>(px(43)),static_cast<float>(px(20)),palette.accentText);
-        label(dc,L"Tandone",rect(70,35,rail-78,36),brand,palette.railText);
-        label(dc,L"A little less to do.",rect(24,83,rail-40,22),smallFont,palette.railMuted);
-        fill(dc,rect(24,122,rail-48,1),palette.railSelected);
-        if(height>730) {
-            label(dc,L"One thing at a time.",rect(28,height-138,rail-48,22),bold,palette.railText);
-            label(dc,L"Each tick is a little lighter.",rect(28,height-111,rail-48,20),smallFont,palette.railMuted);
+        RECT client{};GetClientRect(window,&client);fill(dc,client,palette.canvas);
+        int saved=SaveDC(dc);SetViewportOrgEx(dc,0,-px(viewport.offset()),nullptr);
+        fill(dc,rect(0,0,compact?width:rail,compact?244:height),palette.rail);
+        int brandY=compact?18:35;
+        RECT logo=rect(24,brandY,36,36);rounded(dc,logo,static_cast<float>(px(11)),palette.accent,palette.accent,false);
+        icon(dc,Icon::Check,static_cast<float>(px(32)),static_cast<float>(px(brandY+8)),static_cast<float>(px(20)),palette.accentText);
+        label(dc,L"Tandone",rect(70,brandY,rail-78,36),brand,palette.railText);
+        label(dc,L"A little less to do.",rect(24,compact?62:83,rail-40,22),smallFont,palette.railMuted);
+        if(!compact) {
+            fill(dc,rect(24,122,rail-48,1),palette.railSelected);
+            if(height>780) {
+                label(dc,L"One thing at a time.",rect(28,height-138,rail-48,22),bold,palette.railText);
+                label(dc,L"Each tick is a little lighter.",rect(28,height-111,rail-48,20),smallFont,palette.railMuted);
+            }
         }
+        int content=rightEdge-mainX;
         std::wstring heading=query.filter==Filter::All?L"All tasks":query.filter==Filter::Important?L"Important":L"Completed";
-        label(dc,heading,rect(mainX,35,width-36-searchWidthForLayout()-24-mainX,44),title,palette.text);
-        label(dc,query.filter==Filter::Completed?L"Small wins. Real progress.":query.filter==Filter::Important?L"A little space for what matters most.":L"Make room for what matters.",rect(mainX,89,width-mainX-50,24),normal,palette.muted);
-        int searchWidth=std::min(230,(width-36-mainX)/2-15);
-        RECT searchBox=rect(width-36-searchWidth,57,searchWidth,44);rounded(dc,searchBox,static_cast<float>(px(9)),palette.surface,GetFocus()==search?palette.accent:palette.line);
+        label(dc,heading,rect(mainX,headerY,stackedSearch?content:content-searchWidthForLayout()-24,44),title,palette.text);
+        label(dc,query.filter==Filter::Completed?L"Small wins. Real progress.":query.filter==Filter::Important?L"A little space for what matters most.":L"Make room for what matters.",rect(mainX,headerY+50,content,24),normal,palette.muted);
+        int searchWidth=searchWidthForLayout();
+        RECT searchBox=rect(rightEdge-searchWidth,searchY,searchWidth,44);rounded(dc,searchBox,static_cast<float>(px(9)),palette.surface,GetFocus()==search?palette.accent:palette.line);
         icon(dc,Icon::Search,static_cast<float>(searchBox.left+px(12)),static_cast<float>(searchBox.top+px(13)),static_cast<float>(px(18)),palette.muted);
-        rounded(dc,rect(mainX,165,width-mainX-36,55),static_cast<float>(px(11)),palette.surface,GetFocus()==input?palette.accent:palette.line);
-        int dateWidth=std::min(190,width-36-mainX-322), timeX=mainX+dateWidth+12;
-        rounded(dc,rect(mainX,251,dateWidth,36),static_cast<float>(px(9)),palette.surface,GetFocus()==dueDate?palette.accent:palette.line);
-        rounded(dc,rect(timeX,251,120,36),static_cast<float>(px(9)),IsWindowEnabled(dueTime)?palette.surface:palette.disabledSurface,GetFocus()==dueTime?palette.accent:palette.line);
-        label(dc,editingId?L"Enter to save  /  Escape to cancel":L"Enter to add  /  F2 to edit  /  Space to complete",rect(mainX+2,317,width-mainX-40,22),smallFont,palette.muted);
+        rounded(dc,rect(mainX,composerY,content,55),static_cast<float>(px(11)),palette.surface,GetFocus()==input?palette.accent:palette.line);
+        rounded(dc,rect(mainX,dateY+21,dateWidth,36),static_cast<float>(px(9)),palette.surface,GetFocus()==dueDate?palette.accent:palette.line);
+        rounded(dc,rect(timeX,dateY+21,120,36),static_cast<float>(px(9)),IsWindowEnabled(dueTime)?palette.surface:palette.disabledSurface,GetFocus()==dueTime?palette.accent:palette.line);
+        label(dc,editingId?L"Enter to save  /  Escape to cancel":L"Enter to add  /  F2 to edit  /  Space to complete",rect(mainX+2,shortcutY,content-2,22),smallFont,palette.muted);
         std::wstring countText=dayapp::number(total)+(total==1?L" task":L" tasks");
         if(!query.search.empty())countText+=L" found";
         else if(query.filter==Filter::All)countText+=L"  /  "+dayapp::number(counts.active)+L" left to do";
-        label(dc,countText,rect(mainX,339,width-mainX-(total>pageSize?290:40),20),smallFont,palette.muted);
+        label(dc,countText,rect(mainX,countY,content-(!stackedSearch&&total>pageSize?260:0),20),smallFont,palette.muted);
         if(total==0) {
             // The empty list stays focusable and accessible. Its empty-state copy
             // is drawn by its own WM_PAINT handler below, not behind a child HWND.
             SetWindowTextW(list,query.search.empty()?L"Tasks: no tasks in this view":L"Tasks: no matching tasks");
         } else SetWindowTextW(list,L"Tasks");
-        fill(dc,rect(mainX,height-58,width-mainX-36,1),palette.line);
+        fill(dc,rect(mainX,height-58,rightEdge-mainX,1),palette.line);
+        RestoreDC(dc,saved);
     }
     void drawEmpty(HDC dc) {
         RECT r{};GetClientRect(list,&r);fill(dc,r,palette.canvas);

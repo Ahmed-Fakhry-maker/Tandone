@@ -1,5 +1,6 @@
 #include "message_dialog.h"
 #include "theme.h"
+#include "responsive_layout.h"
 #include <vector>
 #include <cstring>
 
@@ -27,10 +28,16 @@ struct MessageDialog {
         return CreateFontW(-px(size),0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
     }
+    void fonts() {
+        for(HFONT f:{normal,headingFont,buttonFont})if(f)DeleteObject(f);
+        normal=font(14);headingFont=font(22,FW_SEMIBOLD);buttonFont=font(14,FW_SEMIBOLD);
+        if(text)SendMessageW(text,WM_SETFONT,reinterpret_cast<WPARAM>(normal),TRUE);
+        for(HWND c:{close,cancel})if(c)SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(buttonFont),TRUE);
+    }
     void layout(HWND window) {
         RECT r{};GetClientRect(window,&r);
-        int textHeight=std::max(px(40),static_cast<int>(r.bottom)-px(206));
-        MoveWindow(text,px(28),px(122),r.right-px(56),textHeight,TRUE);
+        int textHeight=std::max(px(20),static_cast<int>(r.bottom)-px(218));
+        MoveWindow(text,px(28),px(134),std::max(px(1),static_cast<int>(r.right)-px(56)),textHeight,TRUE);
         HDC dc=GetDC(text);auto old=SelectObject(dc,normal);TEXTMETRICW metrics{};GetTextMetricsW(dc,&metrics);SelectObject(dc,old);ReleaseDC(text,dc);
         ShowScrollBar(text,SB_VERT,SendMessageW(text,EM_GETLINECOUNT,0,0)*metrics.tmHeight>textHeight);
         int actionWidth=question?154:108;
@@ -40,13 +47,14 @@ struct MessageDialog {
     }
     void paint(HWND window,HDC dc) {
         RECT r{};GetClientRect(window,&r);fill(dc,r,palette.canvas);
-        RECT header=r;header.bottom=px(100);fill(dc,header,palette.rail);
+        RECT header=r;header.bottom=px(112);fill(dc,header,palette.rail);
         RECT mark={px(28),px(28),px(72),px(72)};
         rounded(dc,mark,static_cast<float>(px(11)),error?palette.danger:palette.accent,palette.accent,false);
         icon(dc,error?Icon::Info:Icon::Check,static_cast<float>(px(38)),static_cast<float>(px(38)),static_cast<float>(px(24)),palette.accentText);
-        RECT title={px(88),px(22),r.right-px(28),px(56)};
-        label(dc,heading,title,headingFont,palette.railText);
-        title.top=px(57);title.bottom=px(80);
+        RECT title={px(88),px(22),r.right-px(28),px(78)};
+        auto old=SelectObject(dc,headingFont);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,palette.railText);
+        DrawTextW(dc,heading.c_str(),-1,&title,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);SelectObject(dc,old);
+        title.top=px(82);title.bottom=px(104);
         label(dc,L"Tandone  /  A little less to do.",title,normal,palette.railMuted);
         RECT line={px(28),r.bottom-px(80),r.right-px(28),r.bottom-px(80)+1};fill(dc,line,palette.line);
     }
@@ -54,8 +62,7 @@ struct MessageDialog {
         auto self=reinterpret_cast<MessageDialog*>(GetWindowLongPtrW(window,DWLP_USER));
         if(message==WM_INITDIALOG) {
             self=reinterpret_cast<MessageDialog*>(l);SetWindowLongPtrW(window,DWLP_USER,l);
-            HDC dc=GetDC(window);self->dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(window,dc);
-            self->normal=self->font(14);self->headingFont=self->font(22,FW_SEMIBOLD);self->buttonFont=self->font(14,FW_SEMIBOLD);
+            self->dpi=windowDpi(window);self->fonts();
             self->background=CreateSolidBrush(self->palette.canvas);
             SetWindowTextW(window,self->caption.c_str());
             SendMessageW(window,WM_SETICON,ICON_SMALL,reinterpret_cast<LPARAM>(LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1))));
@@ -70,9 +77,10 @@ struct MessageDialog {
             SendMessageW(self->close,WM_SETFONT,reinterpret_cast<WPARAM>(self->buttonFont),TRUE);
             if(self->question)self->cancel=CreateWindowExW(0,L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
                 0,0,0,0,window,reinterpret_cast<HMENU>(IDCANCEL),nullptr,nullptr);
+            self->fonts();
             SendMessageW(window,DM_SETDEFID,self->question?IDCANCEL:IDOK,0);
-            RECT work{},owner{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
             HWND parent=GetWindow(window,GW_OWNER);
+            RECT work=monitorWorkArea(parent),owner{};
             if(!parent||IsIconic(parent)||!GetWindowRect(parent,&owner))owner=work;
             int lines=1+static_cast<int>(std::count(self->body.begin(),self->body.end(),L'\n'));
             int width=std::min(self->px(650),static_cast<int>(work.right-work.left));
@@ -86,7 +94,10 @@ struct MessageDialog {
         switch(message) {
         case WM_COMMAND:if(LOWORD(w)==IDOK||LOWORD(w)==IDYES||LOWORD(w)==IDCANCEL){EndDialog(window,self->question?LOWORD(w):IDOK);return TRUE;}break;
         case WM_CLOSE:EndDialog(window,self->question?IDCANCEL:IDOK);return TRUE;
-        case WM_SIZE:self->layout(window);return TRUE;
+        case WM_SIZE:if(w!=SIZE_MINIMIZED)self->layout(window);return TRUE;
+        case WM_GETMINMAXINFO:minimumClientSize(window,l,self->dpi,360,240);return TRUE;
+        case 0x02E0:{self->dpi=HIWORD(w);self->fonts();auto r=reinterpret_cast<RECT*>(l);
+            SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout(window);return TRUE;}
         case WM_SETTINGCHANGE:
             self->palette=Palette{};self->palette.update();DeleteObject(self->background);
             self->background=CreateSolidBrush(self->palette.canvas);
@@ -113,7 +124,7 @@ struct MessageDialog {
 }
 static INT_PTR runMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body,bool error,bool question) {
     MessageDialog state(caption,heading,body,error,question);
-    DLGTEMPLATE dialog{};dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
+    DLGTEMPLATE dialog{};dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_MAXIMIZEBOX|WS_CLIPCHILDREN|DS_MODALFRAME|DS_CENTER;
     dialog.dwExtendedStyle=WS_EX_CONTROLPARENT;dialog.cx=400;dialog.cy=260;
     std::vector<WORD> memory((sizeof(dialog)+3*sizeof(WORD)+sizeof(WORD)-1)/sizeof(WORD),0);
     std::memcpy(memory.data(),&dialog,sizeof(dialog));

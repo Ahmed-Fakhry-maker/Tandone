@@ -12,6 +12,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Application compilation failed.' }
     Write-Output ('Built: ' + (Join-Path $PSScriptRoot 'build/Tandone.exe'))
     if ($Test) {
+        & g++ @common tests/responsive_layout_tests.cpp -o build/responsive_layout_tests.exe -lcomctl32 -luser32 -lgdi32
+        if ($LASTEXITCODE -ne 0) { throw 'Responsive layout test compilation failed.' }
+        & ./build/responsive_layout_tests.exe
+        if ($LASTEXITCODE -ne 0) { throw 'Responsive layout tests failed.' }
+        $windowTestSources = @('src/presentation/calendar_window.cpp', 'src/presentation/local_calendar_window.cpp', 'src/presentation/stopwatch_window.cpp', 'src/presentation/prayer_window.cpp', 'src/presentation/power_window.cpp', 'src/presentation/message_dialog.cpp', 'src/application/calendar_sync_service.cpp', 'src/infrastructure/sqlite_repository.cpp', 'src/platform/prayer_location.cpp', 'src/platform/power_control.cpp', 'src/platform/google_time.cpp', 'src/platform/google_http.cpp')
+        & g++ @common tests/window_layout_tests.cpp @windowTestSources build/resources.o -o build/window_layout_tests.exe -lcomctl32 -lcomdlg32 -lgdiplus -lgdi32 -luser32 -lshell32 -lole32 -luuid -luxtheme -ladvapi32 -lws2_32 -lwinmm
+        if ($LASTEXITCODE -ne 0) { throw 'Window layout test compilation failed.' }
+        & ./build/window_layout_tests.exe
+        if ($LASTEXITCODE -ne 0) { throw 'Window layout tests failed.' }
         & g++ @common tests/prayer_tests.cpp src/platform/prayer_location.cpp build/resources.o -o build/prayer_tests.exe -ladvapi32
         if ($LASTEXITCODE -ne 0) { throw 'Prayer time test compilation failed.' }
         & ./build/prayer_tests.exe

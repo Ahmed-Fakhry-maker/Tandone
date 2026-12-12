@@ -33,3 +33,15 @@ target_link_libraries(calendar_tests PRIVATE tandone_calendar)
 add_test(NAME calendar COMMAND calendar_tests)
 add_executable(power_tests tests/power_tests.cpp)
 add_test(NAME power COMMAND power_tests)
+add_executable(responsive_layout_tests tests/responsive_layout_tests.cpp)
+target_compile_definitions(responsive_layout_tests PRIVATE UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0601 _WIN32_IE=0x0600)
+target_link_libraries(responsive_layout_tests PRIVATE comctl32 user32 gdi32)
+add_test(NAME responsive_layout COMMAND responsive_layout_tests)
+add_executable(window_layout_tests tests/window_layout_tests.cpp
+    src/presentation/calendar_window.cpp src/presentation/local_calendar_window.cpp
+    src/presentation/stopwatch_window.cpp src/presentation/prayer_window.cpp
+    src/presentation/power_window.cpp src/presentation/message_dialog.cpp
+    src/platform/prayer_location.cpp src/platform/power_control.cpp src/platform/google_time.cpp resources/app.rc)
+target_include_directories(window_layout_tests PRIVATE resources)
+target_link_libraries(window_layout_tests PRIVATE tandone_core tandone_calendar comctl32 comdlg32 gdiplus gdi32 user32 shell32 ole32 uuid uxtheme winmm)
+add_test(NAME window_layout COMMAND window_layout_tests)

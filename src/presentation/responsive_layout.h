@@ -20,6 +20,16 @@ inline RECT monitorWorkArea(HWND window) {
     return info.rcWork;
 }
 
+inline int wrappedTextHeight(HWND control, int dpi, int width, int minimum = 0) {
+    HDC dc = GetDC(control);
+    auto old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0)));
+    RECT bounds{0, 0, MulDiv(std::max(1, width), dpi, 96), 0};
+    auto text = windowText(control);
+    DrawTextW(dc, text.c_str(), -1, &bounds, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, old); ReleaseDC(control, dc);
+    return std::max(minimum, MulDiv(bounds.bottom, 96, dpi) + 4);
+}
+
 inline void minimumClientSize(HWND window, LPARAM value, int dpi, int width, int height) {
     RECT bounds{0, 0, MulDiv(width, dpi, 96), MulDiv(height, dpi, 96)};
     AdjustWindowRectEx(&bounds, static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE)), FALSE,

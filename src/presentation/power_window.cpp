@@ -85,7 +85,8 @@ struct PowerWindow::Impl {
     void layout() {
         RECT r{};GetClientRect(window,&r);int w=MulDiv(r.right,96,dpi),content=w-48;
         bool narrow=content<460;
-        viewport.begin(window,dpi,narrow?724:584);
+        int hintHeight=ui::wrappedTextHeight(hint,dpi,content,narrow?122:94);
+        viewport.begin(window,dpi,(narrow?590:462)+hintHeight+16);
         auto place=[&](HWND c,int x,int y,int width,int height) { viewport.place(c,x,y,width,height); };
         place(heading,24,24,content,42);place(intro,24,78,content,48);
         place(actionLabel,24,140,content,22);place(action,24,168,content,180);
@@ -102,7 +103,7 @@ struct PowerWindow::Impl {
             place(cancelButton,30+content/2,top,(content-12)/2,44);
         }
         int statusY=top+(narrow?120:64);
-        place(status,24,statusY,content,76);place(hint,24,statusY+88,content,narrow?122:94);
+        place(status,24,statusY,content,76);place(hint,24,statusY+88,content,hintHeight);
         RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
     void setStatus(const std::wstring& value,bool failed=false) {

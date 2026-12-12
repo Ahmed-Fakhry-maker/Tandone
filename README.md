@@ -30,6 +30,8 @@ The parent folder must already exist; Tandone creates the final folder if necess
 
 ## Use
 
+Every app window can be resized. Narrow task windows move navigation above the workspace, calendars stack their month views, and fields and actions wrap to fit. Short windows scroll; keyboard focus brings controls into view. Dialogs resize too, with scrollable message text. Layouts follow the display's DPI scaling.
+
 - Type a task and press Enter. Names can contain up to 240 UTF-16 code units.
 - Click the checkbox or use Complete/Reopen. Star a task to mark it important.
 - Select a task and choose Edit, or double-click its title. Save with Enter or cancel with Escape.

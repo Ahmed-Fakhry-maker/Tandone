@@ -56,15 +56,16 @@ struct CalendarWindow::Impl {
     void layout() {
         RECT r{};GetClientRect(window,&r);int width=MulDiv(r.right,96,dpi),content=width-48;
         bool narrow=content<440;
-        int height=viewport.begin(window,dpi,narrow?730:600);
+        int noteHeight=ui::wrappedTextHeight(note,dpi,content,narrow?92:60);
+        int height=viewport.begin(window,dpi,(narrow?638:540)+noteHeight);
         place(heading,24,22,content,36);place(intro,24,70,content,narrow?76:52);
         int top=narrow?156:132;
         place(client,24,top,content,23);
         place(load,24,top+33,156,36);place(help,192,top+33,content-168,36);
-        int statusTop=top+87,footer=height-(narrow?270:233);
+        int statusTop=top+87,footer=height-(174+noteHeight);
         place(status,24,statusTop,content,footer-statusTop-12);
         place(connect,24,footer,156,36);place(cancel,192,footer,content-168,36);
-        place(enabled,24,footer+48,content,48);place(note,24,footer+108,content,narrow?92:60);
+        place(enabled,24,footer+48,content,48);place(note,24,footer+108,content,noteHeight);
         int gap=12,buttonWidth=(content-2*gap)/3;
         place(sync,24,height-54,buttonWidth,36);place(disconnect,24+buttonWidth+gap,height-54,buttonWidth,36);
         place(close,24+2*(buttonWidth+gap),height-54,buttonWidth,36);

@@ -118,6 +118,8 @@ struct PrayerWindow::Impl {
                 setSummary(L"Time unavailable");
             }
             if(!window||editing||!IsWindowVisible(window))return;
+            auto dateText=L"Today, "+civil::longDate(civil::gregorianDate(day))+L"   \u00b7   "+hhmm(local)+L" local time   \u00b7   "+utcOffsetText(offset);
+            bool relayout=windowText(city)!=choice.city.name||windowText(date)!=dateText;
             setText(city,choice.city.name);
             setText(date,L"Today, "+civil::longDate(civil::gregorianDate(day))+L"   \u00b7   "+hhmm(local)+L" local time   \u00b7   "+utcOffsetText(offset));
             setText(banner,nextTitle+L", "+nextValue+L", "+countdown);
@@ -128,7 +130,7 @@ struct PrayerWindow::Impl {
             if(next.index<0)footer+=L"\r\nNo complete schedule for this date. Check your local timetable.";
             else if(times.today.adjusted)footer+=L"\r\nHigh-latitude twilight times use the angle-based rule.";
             else footer+=L"\r\nTimes may differ from your local mosque's timetable.";
-            setText(note,footer);
+            relayout=relayout||windowText(note)!=footer;setText(note,footer);if(relayout)layout();
         } catch(const std::exception& e) {
             problem=fromUtf8(e.what());
             setSummary(L"Check location");
@@ -293,7 +295,10 @@ struct PrayerWindow::Impl {
         int w=MulDiv(client.right,96,dpi);
         int width=std::min(w-48,620),x=(w-width)/2;
         bool narrow=width<440;
-        int h=viewport.begin(window,dpi,editing?(narrow?760:640):680);
+        int cityHeight=ui::wrappedTextHeight(city,dpi,width,24),dateHeight=ui::wrappedTextHeight(date,dpi,width,23);
+        int bannerTop=78+cityHeight+dateHeight,rowsTop=bannerTop+97;
+        int noteHeight=ui::wrappedTextHeight(note,dpi,width,49);
+        int h=viewport.begin(window,dpi,editing?(narrow?760:640):std::max(680,rowsTop+noteHeight+104+prayer::Count*52));
         auto place=[&](HWND c,int left,int y,int size,int height) {
             viewport.place(c,x+left,y,size,height);
         };
@@ -316,11 +321,11 @@ struct PrayerWindow::Impl {
             }
         } else {
             place(change,width-150,17,150,37);
-            place(city,0,63,width,24);place(date,0,90,width,23);
-            place(banner,0,125,width,84);
-            int step=std::min(66,(h-374)/prayer::Count);
-            for(int i=0;i<prayer::Count;++i)place(rows[i],0,222+i*step,width,step-4);
-            place(note,0,232+prayer::Count*step,width,49);
+            place(city,0,63,width,cityHeight);place(date,0,66+cityHeight,width,dateHeight);
+            place(banner,0,bannerTop,width,84);
+            int step=std::min(66,(h-rowsTop-noteHeight-104)/prayer::Count);
+            for(int i=0;i<prayer::Count;++i)place(rows[i],0,rowsTop+i*step,width,step-4);
+            place(note,0,rowsTop+10+prayer::Count*step,width,noteHeight);
             place(reminderLabel,0,h-86,width,22);
             place(reminder,0,h-60,width-162,150);place(preview,width-150,h-62,150,36);
         }
