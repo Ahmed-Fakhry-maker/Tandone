@@ -21,6 +21,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Window layout test compilation failed.' }
         & ./build/window_layout_tests.exe
         if ($LASTEXITCODE -ne 0) { throw 'Window layout tests failed.' }
+        & g++ @common tests/prayer_background_tests.cpp src/presentation/window.cpp @windowTestSources build/resources.o -o build/prayer_background_tests.exe -lcomctl32 -lcomdlg32 -lgdiplus -lgdi32 -luser32 -lshell32 -lole32 -luuid -luxtheme -ladvapi32 -lws2_32 -lwinmm
+        if ($LASTEXITCODE -ne 0) { throw 'Prayer background test compilation failed.' }
+        & ./build/prayer_background_tests.exe
+        if ($LASTEXITCODE -ne 0) { throw 'Prayer background tests failed.' }
         & g++ @common tests/prayer_tests.cpp src/platform/prayer_location.cpp build/resources.o -o build/prayer_tests.exe -ladvapi32
         if ($LASTEXITCODE -ne 0) { throw 'Prayer time test compilation failed.' }
         & ./build/prayer_tests.exe

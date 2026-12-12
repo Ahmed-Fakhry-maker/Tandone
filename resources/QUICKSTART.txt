@@ -14,8 +14,9 @@ a reminder: at task time, 5/15/30 minutes, 1 hour, or 1 day before. Save with
 Add task or Save. Edit any task to change these settings. Uncheck its date to
 remove the schedule, or select No reminder to keep the time without an alert.
 
-Keep Tandone open to receive local reminders (minimized is fine). Local
-reminders stop after exit. Missed ones appear on the next launch, one at a time.
+Keep the Tandone window open to receive task reminders (minimized is fine).
+Task reminders pause when the window closes to the Adhan tray. Missed ones
+appear when you reopen the window, one at a time.
 Dismiss with OK; the task stays unfinished. Completed and deleted tasks do not
 notify. Delivered reminders do not repeat unless the schedule changes.
 Times use the Windows local time zone. Dates skipped by clock changes are
@@ -99,7 +100,8 @@ Ctrl+C copies, and Ctrl+E exports. Reset asks before clearing results.
 Closing the stopwatch or pressing Escape hides it and keeps it running.
 Reopen it from the sidebar. Timing includes computer sleep but excludes
 paused time. Up to 1,000 laps are kept, in pages of 128.
-Closing Tandone ends the session. Copy or export results before exiting.
+Closing to the Adhan tray keeps the session. Exiting from the tray ends it.
+Copy or export results before exiting.
 
 POWER SCHEDULE
 Open Power schedule in the sidebar. Select Shut down or Restart, choose a future
@@ -108,7 +110,8 @@ or Schedule restart. Reopen this window and click Cancel schedule to cancel.
 Cancel the current schedule before changing its action or time.
 
 Keep Tandone running; minimized is fine. Hiding the power window keeps the
-schedule. Exiting Tandone cancels it; schedules are not saved after exit.
+schedule. Closing the main window or exiting Tandone cancels it; schedules
+are not saved after exit.
 At the chosen time, applications close forcibly without a Windows warning or
 confirmation. Unsaved changes can be lost. Cancel in Tandone before execution;
 once Windows receives the action it cannot be canceled. Missed times before
@@ -140,8 +143,9 @@ drive, then open Tandone.exe. This edition includes tandone.portable, so tasks
 save automatically to data\tasks.db beside the executable. No installation is
 needed. Keep Tandone.exe, tandone.portable, and the entire data folder together
 when copying to another drive or computer. The drive letter can change.
-Close Tandone before copying the folder or safely ejecting the USB drive.
-The drive must be writable. Reminders run only while Tandone is open.
+Exit Tandone from its tray menu before copying the folder or safely ejecting
+the USB drive. The drive must be writable. Background Adhan needs the drive
+connected. Open Tandone once after moving it to refresh its startup path.
 
 The regular Tandone-Windows.zip saves to LocalAppData by default. To enable
 portable storage manually, create an empty file called tandone.portable beside
@@ -153,12 +157,20 @@ Do not replace a tasks.db that already contains tasks you want to keep.
 To update the portable edition, close it and replace Tandone.exe; keep data and
 tandone.portable in place.
 
-The Windows release contains no sample tasks, tracking, startup registration,
-or background service. Keep Windows updated for system component updates.
+The Windows release contains no sample tasks or tracking. Enabling Adhan
+registers background startup for your Windows account; no service or admin
+access is needed. Keep Windows updated for system component updates.
 
 PRAYER REMINDERS
 Open Prayer times, select your city, and choose Show prayer times. Adhan audio
-plays 15 minutes before each prayer while Tandone is open, including minimized.
+plays 15 minutes before each prayer, even after you close the Tandone window.
+Tandone stays in the system tray and starts in the background when you sign
+into Windows. The computer must be awake and your Windows session signed in.
+Double-click the tray icon or open Tandone.exe to reopen the window. The tray
+menu's Exit pauses Adhan until the next launch or Windows sign-in.
 Change the lead time or choose Off in the timetable. Preview Adhan tests the
 recording. Press OK to dismiss a reminder and stop its audio. Windows volume
 and mute settings apply. Prayers that have already started are skipped.
+Choosing Off or forgetting your city disables automatic Adhan startup.
+Windows Startup settings can also disable Tandone's startup entry.
+Explicit --data-dir runs never change Windows startup registration.

@@ -45,3 +45,11 @@ add_executable(window_layout_tests tests/window_layout_tests.cpp
 target_include_directories(window_layout_tests PRIVATE resources)
 target_link_libraries(window_layout_tests PRIVATE tandone_core tandone_calendar comctl32 comdlg32 gdiplus gdi32 user32 shell32 ole32 uuid uxtheme winmm)
 add_test(NAME window_layout COMMAND window_layout_tests)
+add_executable(prayer_background_tests tests/prayer_background_tests.cpp src/presentation/window.cpp
+    src/presentation/calendar_window.cpp src/presentation/local_calendar_window.cpp
+    src/presentation/stopwatch_window.cpp src/presentation/prayer_window.cpp
+    src/presentation/power_window.cpp src/presentation/message_dialog.cpp
+    src/platform/prayer_location.cpp src/platform/power_control.cpp src/platform/google_time.cpp resources/app.rc)
+target_include_directories(prayer_background_tests PRIVATE resources)
+target_link_libraries(prayer_background_tests PRIVATE tandone_core tandone_calendar comctl32 comdlg32 gdiplus gdi32 user32 shell32 ole32 uuid uxtheme winmm)
+add_test(NAME prayer_background COMMAND prayer_background_tests)

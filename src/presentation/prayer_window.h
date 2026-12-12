@@ -16,5 +16,6 @@ public:
     void show(HWND owner);
     bool translate(MSG& message);
     const std::wstring& summary() const;
+    bool remindersEnabled() const;
 };
 }

@@ -11,7 +11,7 @@ class MainWindow {
     struct Impl;
     std::unique_ptr<Impl> impl_;
 public:
-    MainWindow(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring dataDirectory, std::unique_ptr<CalendarGateway> gateway);
+    MainWindow(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring dataDirectory, std::unique_ptr<CalendarGateway> gateway, bool automaticPrayerStartup=false);
     ~MainWindow();
     HWND create(HINSTANCE instance, int showCommand);
     bool translate(MSG& message);

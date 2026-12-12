@@ -1,5 +1,6 @@
 #include "platform/windows_util.h"
 #include "platform/google_time.h"
+#include "platform/prayer_background.h"
 #include "infrastructure/sqlite_repository.h"
 #include "infrastructure/google_calendar_gateway.h"
 #include "presentation/window.h"
@@ -10,15 +11,23 @@
 #include <memory>
 
 namespace {
-std::wstring dataDirectory() {
+struct StartupOptions {
+    std::wstring directory;
+    bool background=false,explicitDirectory=false;
+};
+StartupOptions startupOptions() {
     int argc=0;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(!argv)throw std::runtime_error("Could not read startup options.");
-    std::wstring directory;
+    StartupOptions options;
     for(int i=1;i<argc;++i){
-        if(std::wstring(argv[i])==L"--data-dir"&&i+1<argc)directory=argv[++i];
-        else {LocalFree(argv);throw std::runtime_error("Usage: Tandone.exe [--data-dir <existing-parent-folder/new-folder>]");}
+        if(std::wstring(argv[i])==L"--data-dir"&&i+1<argc){options.directory=argv[++i];options.explicitDirectory=true;}
+        else if(std::wstring(argv[i])==L"--background")options.background=true;
+        else {LocalFree(argv);throw std::runtime_error("Usage: Tandone.exe [--background] [--data-dir <existing-parent-folder/new-folder>]");}
     }
     LocalFree(argv);
+    return options;
+}
+std::wstring dataDirectory(std::wstring directory) {
     if(directory.empty()) {
         wchar_t executable[32768]{};
         DWORD length=GetModuleFileNameW(nullptr,executable,32768);
@@ -46,6 +55,12 @@ struct MutexHandle {
     HANDLE handle=nullptr;
     ~MutexHandle(){if(handle)CloseHandle(handle);}
 };
+struct ExistingWindow {const wchar_t* property;HWND window=nullptr;};
+BOOL CALLBACK findExistingWindow(HWND window,LPARAM parameter) {
+    auto& search=*reinterpret_cast<ExistingWindow*>(parameter);
+    if(GetPropW(window,search.property)){search.window=window;return FALSE;}
+    return TRUE;
+}
 }
 
 int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR arguments,int showCommand) {
@@ -60,7 +75,8 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR arguments,int showCommand)
     if(Gdiplus::GdiplusStartup(&token,&startup,nullptr)!=Gdiplus::Ok){MessageBoxW(nullptr,L"Could not start Windows graphics.",L"Tandone",MB_OK|MB_ICONERROR);return 1;}
     int result=0;
     try {
-        std::wstring directory=dataDirectory();
+        auto options=startupOptions();
+        std::wstring directory=dataDirectory(options.directory);
         // One writer UI per data folder. Distinct --data-dir instances remain
         // independent, which also isolates tests from the user's real tasks.
         std::wstring canonical=directory;
@@ -71,17 +87,29 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR arguments,int showCommand)
         std::wstring name=L"Local\\Daylight.Data."+dayapp::number(hash);
         mutex.handle=CreateMutexW(nullptr,FALSE,name.c_str());
         if(!mutex.handle)throw std::runtime_error("Could not protect your task database from duplicate instances.");
-        if(GetLastError()==ERROR_ALREADY_EXISTS){dayapp::ui::showMessage(nullptr,L"Tandone is already open",L"Your tasks are already open",L"Tandone is already open for this data folder. Switch to the existing window.");}
+        if(GetLastError()==ERROR_ALREADY_EXISTS){
+            if(!options.background) {
+                ExistingWindow search{name.c_str()};
+                // A simultaneous launch may own the mutex before its window is ready.
+                for(int attempt=0;attempt<30&&!search.window;++attempt){EnumWindows(findExistingWindow,reinterpret_cast<LPARAM>(&search));if(!search.window)Sleep(100);}
+                if(search.window) {
+                    DWORD process=0;GetWindowThreadProcessId(search.window,&process);AllowSetForegroundWindow(process);
+                    PostMessageW(search.window,dayapp::restoreTandoneMessage,0,0);
+                } else throw std::runtime_error("Tandone is starting for this data folder. Try opening it again shortly.");
+            }
+        }
         else {
             dayapp::SqliteRepository repository(directory+L"\\tasks.db");
-            dayapp::MainWindow application(repository,repository,directory,std::unique_ptr<dayapp::CalendarGateway>(new dayapp::GoogleCalendarGateway));
-            HWND window=application.create(instance,showCommand);
+            dayapp::MainWindow application(repository,repository,directory,std::unique_ptr<dayapp::CalendarGateway>(new dayapp::GoogleCalendarGateway),!options.explicitDirectory);
+            HWND window=application.create(instance,options.background?SW_HIDE:showCommand);
+            if(!SetPropW(window,name.c_str(),reinterpret_cast<HANDLE>(1)))throw std::runtime_error("Could not enable reopening Tandone from its shortcut.");
             MSG message{};BOOL next;
             while((next=GetMessageW(&message,nullptr,0,0))>0){
                 if(application.translate(message))continue;
                 if(!IsDialogMessageW(window,&message)){TranslateMessage(&message);DispatchMessageW(&message);}
             }
             if(next==-1)result=1;
+            if(IsWindow(window))RemovePropW(window,name.c_str());
         }
     } catch(const std::exception& error){
         dayapp::ui::showMessage(nullptr,L"Tandone could not start",L"Could not open your tasks",dayapp::fromUtf8(error.what()),true);result=1;

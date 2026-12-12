@@ -9,6 +9,7 @@
 #include "message_dialog.h"
 #include <uxtheme.h>
 #include "../platform/reminder.h"
+#include "../platform/prayer_background.h"
 #include "../platform/google_time.h"
 #include <gdiplus.h>
 #include <windowsx.h>
@@ -64,6 +65,11 @@ struct MainWindow::Impl {
     GoogleClock googleClock{true};
     LocalCalendarWindow localCalendar;
     PrayerWindow prayers;
+    PrayerTray prayerTray;
+    bool automaticPrayerStartup=false,startupKnown=false,startupRegistered=false,prayerBackgroundOnly=false;
+    DWORD startupRetryStarted=0;
+    bool startupRetryPending=false;
+    const UINT taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     CalendarSyncRepository& calendarRepository;
     std::vector<std::wstring> calendarStatuses;
     StopwatchWindow stopwatch;
@@ -97,8 +103,8 @@ struct MainWindow::Impl {
     bool refreshing = false, failed = false, showingReminder = false;
     HWND hovered = nullptr;
     std::wstring status = L"All changes saved on this device.";
-    explicit Impl(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring directory, std::unique_ptr<CalendarGateway> gateway)
-        : repository(repository), service(repository), calendarSync(calendarRepository,std::move(gateway)), calendarWindow(calendarSync), localCalendar(googleClock), prayers(googleClock,directory), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
+    explicit Impl(TaskRepository& repository, CalendarSyncRepository& calendarRepository, std::wstring directory, std::unique_ptr<CalendarGateway> gateway,bool startup)
+        : repository(repository), service(repository), calendarSync(calendarRepository,std::move(gateway)), calendarWindow(calendarSync), localCalendar(googleClock), prayers(googleClock,directory), automaticPrayerStartup(startup), calendarRepository(calendarRepository), dataDirectory(std::move(directory)) { palette.update(); }
     ~Impl() {
         if (rowHeight) ImageList_Destroy(rowHeight);
         destroyFonts(); if (surfaceBrush) DeleteObject(surfaceBrush); if (canvasBrush) DeleteObject(canvasBrush); if (railBrush) DeleteObject(railBrush);
@@ -406,6 +412,7 @@ struct MainWindow::Impl {
     }
     void armReminder() {
         KillTimer(window,2);
+        if(prayerBackgroundOnly)return;
         std::int64_t next=repository.nextReminderAt();
         if(!next) return;
         std::int64_t seconds=std::max<std::int64_t>(1,std::min<std::int64_t>(60,next-currentTime()));
@@ -414,6 +421,7 @@ struct MainWindow::Impl {
     }
     void checkReminder() {
         KillTimer(window,2);
+        if(prayerBackgroundOnly)return;
         if(showingReminder || !IsWindowEnabled(window)) { SetTimer(window,2,1000,nullptr); return; }
         try {
             auto pending=repository.dueReminders(currentTime(),1);
@@ -501,7 +509,7 @@ struct MainWindow::Impl {
         std::wstring text=L"Tandone 1.1\nA little less to do.\n\n"
             L"Ctrl+N  Add a task\nCtrl+F  Search\nF2  Edit the selected task\nSpace  Complete or reopen\nCtrl+S  Mark or unmark important\nDelete  Delete the selected task\nCtrl+Z  Undo the last task change (outside text fields)\nEscape  Cancel editing or clear search\n\n"
             L"Ctrl+Left / Ctrl+Right  Previous / next task page\nCtrl+Shift+T  Open stopwatch\n\n"
-            L"Set an optional task date, time and reminder when adding or editing.\nReminders work while Tandone is open (including minimized).\nMissed reminders appear when you next open Tandone.\n\n"
+            L"Set an optional task date, time and reminder when adding or editing.\nTask reminders work while the Tandone window is open (including minimized).\nMissed task reminders appear when you next open Tandone.\nAdhan reminders keep running after closing the window and start with Windows.\nUse the tray icon to reopen or exit. Set Adhan to Off to disable automatic startup.\n\n"
             L"Your tasks are saved offline in:\n"+dataDirectory+L"\n\nGoogle Calendar is optional; connect it from the sidebar.\nNo account is needed for local tasks. No tracking.";
         ui::showMessage(window,L"About Tandone",L"About & shortcuts",text);
     }
@@ -777,13 +785,52 @@ struct MainWindow::Impl {
         }
         return false;
     }
+    void updatePrayerBackground() {
+        bool enabled=prayers.remindersEnabled();
+        if(enabled) {
+            if(!prayerTray.add(window))notice(L"Could not add the Adhan tray icon. Keep Tandone open for reminders.",true);
+        } else prayerTray.remove();
+        if(!automaticPrayerStartup||(startupRetryPending&&static_cast<DWORD>(GetTickCount()-startupRetryStarted)<60000)||
+           (startupKnown&&startupRegistered==enabled))return;
+        try {
+            wchar_t executable[32768]{};
+            DWORD length=GetModuleFileNameW(nullptr,executable,32768);
+            if(!length||length>=32768)throw std::runtime_error("Could not find Tandone for automatic Adhan startup.");
+            registerPrayerStartup(enabled,executable);
+            startupRegistered=enabled;startupKnown=true;startupRetryPending=false;
+        } catch(const std::exception& error) {startupRetryStarted=GetTickCount();startupRetryPending=true;report(error);}
+    }
+    void restoreFromTray() {
+        prayerBackgroundOnly=false;
+        ShowWindow(window,IsIconic(window)?SW_RESTORE:SW_SHOW);
+        SetForegroundWindow(window);armReminder();
+    }
+    static BOOL CALLBACK hideOwnedWindow(HWND child,LPARAM owner) {
+        if(child==reinterpret_cast<HWND>(owner)||GetWindow(child,GW_OWNER)==reinterpret_cast<HWND>(owner))ShowWindow(child,SW_HIDE);
+        return TRUE;
+    }
+    void closeToPrayerTray() {
+        powerWindow.cancelForExit();
+        updatePrayerBackground();
+        if(!prayers.remindersEnabled()||!prayerTray.active()){DestroyWindow(window);return;}
+        prayerBackgroundOnly=true;KillTimer(window,2);
+        // Owned tool windows must close visually as well, while their saved settings stay intact.
+        EnumThreadWindows(GetCurrentThreadId(),hideOwnedWindow,reinterpret_cast<LPARAM>(window));
+    }
     LRESULT dispatch(UINT message,WPARAM w,LPARAM l) {
+        if(taskbarCreated&&message==taskbarCreated){prayerTray.shellRestarted();updatePrayerBackground();return 0;}
         switch(message) {
         case WM_CREATE: {
             dpi=ui::windowDpi(window);
             controls();SetWindowSubclass(list,listProcedure,1,reinterpret_cast<DWORD_PTR>(this));layout();calendarSync.attach(window);
             googleClock.sync();
             if(!SetTimer(window,4,1000,nullptr))throw std::runtime_error("Could not start automatic clock synchronization.");
+            updatePrayerBackground();
+            if(prayerBackgroundOnly&&(!prayers.remindersEnabled()||!prayerTray.active())) {
+                // A stale sign-in entry must not leave an invisible, unreachable process.
+                if(!prayers.remindersEnabled())PostMessageW(window,WM_COMMAND,exitTandoneCommand,0);
+                else PostMessageW(window,restoreTandoneMessage,0,0);
+            }
             return 0;
         }
         case WM_SIZE:if(list&&w!=SIZE_MINIMIZED)layout();return 0;
@@ -797,6 +844,7 @@ struct MainWindow::Impl {
             ListView_SetBkColor(list,palette.canvas);ListView_SetTextBkColor(list,palette.canvas);ListView_SetTextColor(list,palette.text);applyControlTheme();
             RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);return 0;}
         case WM_COMMAND:
+            if(LOWORD(w)==exitTandoneCommand){powerWindow.cancelForExit();DestroyWindow(window);return 0;}
             if(LOWORD(w)==TaskLists&&(HIWORD(w)==CBN_SELENDOK||
                (HIWORD(w)==CBN_SELCHANGE&&!SendMessageW(taskLists,CB_GETDROPPEDSTATE,0,0)))) {
                 int choice=static_cast<int>(SendMessageW(taskLists,CB_GETCURSEL,0,0));
@@ -809,11 +857,20 @@ struct MainWindow::Impl {
             if(HIWORD(w)==BN_CLICKED)command(LOWORD(w));
             return 0;
         case updateTaskListsMessage:updateTaskLists();return 0;
+        case restoreTandoneMessage:restoreFromTray();return 0;
+        case prayerTrayMessage:
+            if(LOWORD(l)==NIN_SELECT||LOWORD(l)==NIN_KEYSELECT||LOWORD(l)==WM_LBUTTONDBLCLK)restoreFromTray();
+            else if(LOWORD(l)==WM_CONTEXTMENU) {
+                UINT action=prayerTray.menu(window);
+                if(action==1)restoreFromTray();
+                else if(action==2&&IsWindowEnabled(window)) {powerWindow.cancelForExit();DestroyWindow(window);}
+            }
+            return 0;
         case WM_TIMER:
             if(w==1){KillTimer(window,1);query.search=windowText(search);offset=0;refresh(false);}
             else if(w==2)checkReminder();
             else if(w==4){
-                googleClock.sync();prayers.tick();
+                googleClock.sync();prayers.tick();updatePrayerBackground();
                 if(!showingReminder&&IsWindowEnabled(window)) {
                     showingReminder=true;
                     try {prayers.remind(window);showingReminder=false;}
@@ -850,8 +907,10 @@ struct MainWindow::Impl {
         case WM_PAINT: { PAINTSTRUCT paintState{};HDC dc=BeginPaint(window,&paintState);paint(dc);EndPaint(window,&paintState);return 0;}
         case WM_ERASEBKGND:return 1;
         case WM_SETFOCUS:if(input)SetFocus(input);return 0;
-        case WM_CLOSE:powerWindow.cancelForExit();DestroyWindow(window);return 0;
-        case WM_DESTROY:KillTimer(window,1);KillTimer(window,2);KillTimer(window,4);KillTimer(window,CalendarSyncService::timerId);PostQuitMessage(0);return 0;
+        case WM_CLOSE:closeToPrayerTray();return 0;
+        case WM_QUERYENDSESSION:return TRUE;
+        case WM_ENDSESSION:if(w){powerWindow.cancelForExit();DestroyWindow(window);}return 0;
+        case WM_DESTROY:prayerTray.remove();KillTimer(window,1);KillTimer(window,2);KillTimer(window,4);KillTimer(window,CalendarSyncService::timerId);PostQuitMessage(0);return 0;
         }
         return DefWindowProcW(window,message,w,l);
     }
@@ -866,9 +925,10 @@ struct MainWindow::Impl {
         }
     }
 };
-MainWindow::MainWindow(TaskRepository& repository,CalendarSyncRepository& calendarRepository,std::wstring directory,std::unique_ptr<CalendarGateway> gateway):impl_(new Impl(repository,calendarRepository,std::move(directory),std::move(gateway))){}
+MainWindow::MainWindow(TaskRepository& repository,CalendarSyncRepository& calendarRepository,std::wstring directory,std::unique_ptr<CalendarGateway> gateway,bool automaticPrayerStartup):impl_(new Impl(repository,calendarRepository,std::move(directory),std::move(gateway),automaticPrayerStartup)){}
 MainWindow::~MainWindow()=default;
 HWND MainWindow::create(HINSTANCE instance,int showCommand) {
+    impl_->prayerBackgroundOnly=showCommand==SW_HIDE;
     WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Impl::procedure;wc.hInstance=instance;
     wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.hIconSm=wc.hIcon;wc.lpszClassName=L"Tandone.MainWindow";
     if(!RegisterClassExW(&wc))throw std::runtime_error("Could not register the Tandone window.");
@@ -878,7 +938,7 @@ HWND MainWindow::create(HINSTANCE instance,int showCommand) {
     HWND window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VSCROLL,
         work.left+(work.right-work.left-w)/2,work.top+(work.bottom-work.top-h)/2,w,h,nullptr,nullptr,instance,impl_.get());
     if(!window)throw std::runtime_error("Could not create the Tandone window.");
-    ShowWindow(window,showCommand);UpdateWindow(window);SetFocus(impl_->input);return window;
+    ShowWindow(window,showCommand);UpdateWindow(window);if(showCommand!=SW_HIDE)SetFocus(impl_->input);return window;
 }
 bool MainWindow::translate(MSG& message) {
     try {return impl_->translate(message);} catch(const std::exception& error){impl_->report(error);return true;}

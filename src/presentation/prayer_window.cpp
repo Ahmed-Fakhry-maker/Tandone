@@ -284,7 +284,7 @@ struct PrayerWindow::Impl {
         banner=control(L"STATIC",L"",Banner,SS_OWNERDRAW);
         for(int i=0;i<prayer::Count;++i)rows[i]=control(L"STATIC",L"",FirstRow+i,SS_OWNERDRAW);
         note=label(L"");
-        reminderLabel=label(L"Adhan reminder (keep Tandone open)");
+        reminderLabel=label(L"Adhan reminder (works with window closed)");
         reminder=control(L"COMBOBOX",L"",Reminder,WS_TABSTOP|CBS_DROPDOWNLIST);
         for(auto text:reminderNames)SendMessageW(reminder,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text));
         preview=button(L"Preview Adhan",Preview);
@@ -429,6 +429,7 @@ void PrayerWindow::attach(HWND button){impl_->sidebar=button;impl_->restore();}
 void PrayerWindow::tick(){impl_->tick();}
 void PrayerWindow::remind(HWND owner){impl_->remind(owner);}
 const std::wstring& PrayerWindow::summary()const{return impl_->summary;}
+bool PrayerWindow::remindersEnabled()const{return impl_->choice.city.id&&impl_->choice.reminderMinutes>0;}
 void PrayerWindow::show(HWND owner) {
     if(!impl_->window) {
         auto instance=reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(owner,GWLP_HINSTANCE));
