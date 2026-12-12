@@ -30,7 +30,7 @@ The palette and shared geometric drawing primitives live in `src/presentation/th
 ## Layout and interaction
 
 - Native Segoe UI; 29 px main heading, 22 px wordmark, 15 px task titles, 12–14 px supporting copy and controls at 96 DPI. Scale with monitor DPI.
-- Dark left rail establishes a stable home for filters, counts, and shortcuts. A divider replaces the redundant navigation eyebrow. Warm canvas holds white task rows; coral selection and mint completion have distinct meanings.
+- Dark left rail groups All tasks, Important, and Completed into one native **To-do lists** dropdown, with counts and keyboard navigation. Its closed state uses the rail selection color; the popup uses the shared white surface and blush selection. Other tools follow beneath it. A divider replaces the redundant navigation eyebrow. Warm canvas holds white task rows; coral selection and mint completion have distinct meanings.
 - Preserve the familiar sequence: heading and search, quick add, optional schedule and reminder, task list, actions, save status. Keep the existing compact-width rail and minimum window size.
 - Crisp geometric icons, 9–11 px control/row radii, solid surfaces. No decorative animation, remote assets, gradients, or browser dependencies.
 - Native accessible controls, visible focus, keyboard navigation, and high-contrast fallback remain part of the interface. Errors remain visible; no false saved indicator.

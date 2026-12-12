@@ -1,5 +1,6 @@
 #include "calendar_window.h"
 #include "theme.h"
+#include "responsive_layout.h"
 #include "message_dialog.h"
 #include "../infrastructure/calendar_json.h"
 #include <commdlg.h>
@@ -28,6 +29,7 @@ struct CalendarWindow::Impl {
     HFONT normal=nullptr,title=nullptr;HBRUSH canvas=nullptr;ui::Palette palette;int dpi=96;
     explicit Impl(CalendarSyncService& s):service(s){palette.update();}
     ~Impl(){if(IsWindow(window))DestroyWindow(window);if(normal)DeleteObject(normal);if(title)DeleteObject(title);if(canvas)DeleteObject(canvas);}
+    ui::ResponsiveLayout viewport;
     int px(int n)const{return MulDiv(n,dpi,96);}
     void fonts() {
         if(normal)DeleteObject(normal);
@@ -48,18 +50,25 @@ struct CalendarWindow::Impl {
         enabled=CreateWindowExW(0,L"BUTTON",L"Automatically publish tasks with future reminders",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX|BS_MULTILINE,0,0,0,0,window,reinterpret_cast<HMENU>(Enabled),nullptr,nullptr);
         sync=button(L"Sync now",Sync);disconnect=button(L"Disconnect",Disconnect);close=button(L"Close",Close);
         note=label(L"Changes sync while Tandone is open and online. Already published reminders can alert after it closes. Local reminders also stay enabled. Disconnect leaves published events in Calendar.");
-        canvas=CreateSolidBrush(palette.canvas);fonts();update();
+        canvas=CreateSolidBrush(palette.canvas);fonts();update();viewport.attach(window,[this]{layout();});
     }
-    void place(HWND control,int x,int y,int w,int h){MoveWindow(control,px(x),px(y),px(w),px(h),TRUE);}
+    void place(HWND control,int x,int y,int w,int h){viewport.place(control,x,y,w,h);}
     void layout() {
-        RECT r{};GetClientRect(window,&r);int width=MulDiv(r.right,96,dpi),height=MulDiv(r.bottom,96,dpi),content=width-48;
-        place(heading,24,22,content,36);place(intro,24,70,content,52);place(client,24,132,content,23);
-        place(load,24,165,156,36);place(help,192,165,124,36);
-        place(status,24,219,content,std::max(110,height-438));
-        int top=std::max(339,height-209);
-        place(connect,24,top,156,36);place(cancel,192,top,156,36);
-        place(enabled,24,top+48,content,40);place(note,24,top+96,content,54);
-        place(sync,24,height-49,118,34);place(disconnect,154,height-49,126,34);place(close,width-124,height-49,100,34);
+        RECT r{};GetClientRect(window,&r);int width=MulDiv(r.right,96,dpi),content=width-48;
+        bool narrow=content<440;
+        int height=viewport.begin(window,dpi,narrow?730:600);
+        place(heading,24,22,content,36);place(intro,24,70,content,narrow?76:52);
+        int top=narrow?156:132;
+        place(client,24,top,content,23);
+        place(load,24,top+33,156,36);place(help,192,top+33,content-168,36);
+        int statusTop=top+87,footer=height-(narrow?270:233);
+        place(status,24,statusTop,content,footer-statusTop-12);
+        place(connect,24,footer,156,36);place(cancel,192,footer,content-168,36);
+        place(enabled,24,footer+48,content,48);place(note,24,footer+108,content,narrow?92:60);
+        int gap=12,buttonWidth=(content-2*gap)/3;
+        place(sync,24,height-54,buttonWidth,36);place(disconnect,24+buttonWidth+gap,height-54,buttonWidth,36);
+        place(close,24+2*(buttonWidth+gap),height-54,buttonWidth,36);
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
     void update() {
         if(!window)return;
@@ -94,9 +103,9 @@ struct CalendarWindow::Impl {
     }
     LRESULT dispatch(UINT message,WPARAM w,LPARAM l) {
         switch(message) {
-        case WM_CREATE:{HDC dc=GetDC(window);dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(window,dc);controls();layout();return 0;}
-        case WM_SIZE:if(close)layout();return 0;
-        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={px(620),px(620)};return 0;
+        case WM_CREATE:{dpi=ui::windowDpi(window);controls();layout();return 0;}
+        case WM_SIZE:if(close&&w!=SIZE_MINIMIZED)layout();return 0;
+        case WM_GETMINMAXINFO:ui::minimumClientSize(window,l,dpi,400,280);return 0;
         case WM_DPICHANGED:{dpi=HIWORD(w);fonts();auto r=reinterpret_cast<RECT*>(l);SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);layout();return 0;}
         case WM_SETTINGCHANGE:palette.update();DeleteObject(canvas);canvas=CreateSolidBrush(palette.canvas);RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);return 0;
         case WM_COMMAND:if(HIWORD(w)==BN_CLICKED)command(LOWORD(w));return 0;
@@ -126,9 +135,9 @@ void CalendarWindow::show(HWND owner) {
         HINSTANCE instance=reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(owner,GWLP_HINSTANCE));
         WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Impl::procedure;wc.hInstance=instance;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.lpszClassName=L"Tandone.Calendar";
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("Could not register the Calendar settings window.");
-        HDC dc=GetDC(owner);impl_->dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(owner,dc);RECT area{};SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
+        impl_->dpi=ui::windowDpi(owner);RECT area=ui::monitorWorkArea(owner);
         int width=std::min(impl_->px(680),static_cast<int>(area.right-area.left)),height=std::min(impl_->px(680),static_cast<int>(area.bottom-area.top));
-        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Google Calendar - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,area.left+(area.right-area.left-width)/2,area.top+(area.bottom-area.top-height)/2,width,height,owner,nullptr,instance,impl_.get()))throw std::runtime_error("Could not open Calendar settings.");
+        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Google Calendar - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VSCROLL,area.left+(area.right-area.left-width)/2,area.top+(area.bottom-area.top-height)/2,width,height,owner,nullptr,instance,impl_.get()))throw std::runtime_error("Could not open Calendar settings.");
     }
     impl_->update();ShowWindow(impl_->window,IsIconic(impl_->window)?SW_RESTORE:SW_SHOW);SetForegroundWindow(impl_->window);SetFocus(impl_->connect);
 }

@@ -2,6 +2,7 @@
 #include "../platform/power_control.h"
 #include "../platform/task_time.h"
 #include "theme.h"
+#include "responsive_layout.h"
 #include <commctrl.h>
 #include <algorithm>
 
@@ -29,6 +30,7 @@ struct PowerWindow::Impl {
         if(canvas)DeleteObject(canvas);
         if(surface)DeleteObject(surface);
     }
+    ui::ResponsiveLayout viewport;
     int px(int n) const { return MulDiv(n,dpi,96); }
     HWND control(const wchar_t* kind,const wchar_t* text,int id,DWORD style=0) {
         HWND result=CreateWindowExW(0,kind,text,WS_CHILD|WS_VISIBLE|style,0,0,0,0,
@@ -78,21 +80,30 @@ struct PowerWindow::Impl {
             L"Hiding this window keeps the schedule. Exiting Tandone cancels it.\r\n"
             L"Missed times are skipped. Save your work before the chosen time.\r\n"
             L"Applications close forcibly at the chosen time, without a warning.",0);
-        fonts();theme();update();
+        fonts();theme();update();viewport.attach(window,[this]{layout();});
     }
     void layout() {
-        RECT r{};GetClientRect(window,&r);int w=MulDiv(r.right,96,dpi),content=w-64;
-        auto place=[&](HWND c,int x,int y,int width,int height) { MoveWindow(c,px(x),px(y),px(width),px(height),TRUE); };
-        place(heading,32,28,content,42);place(intro,32,82,content,42);
-        place(actionLabel,32,140,content,22);place(action,32,168,content,180);
-        int dateWidth=(content-20)*3/5;
-        place(dateLabel,32,222,dateWidth,22);place(date,32,250,dateWidth,30);
-        place(timeLabel,52+dateWidth,222,content-dateWidth-20,22);
-        place(time,52+dateWidth,250,content-dateWidth-20,30);
-        place(scheduleButton,32,310,(content-12)/2,44);
-        place(cancelButton,38+content/2,310,(content-12)/2,44);
-        place(status,32,378,content,76);place(hint,32,466,content,74);
-        InvalidateRect(window,nullptr,TRUE);
+        RECT r{};GetClientRect(window,&r);int w=MulDiv(r.right,96,dpi),content=w-48;
+        bool narrow=content<460;
+        viewport.begin(window,dpi,narrow?724:584);
+        auto place=[&](HWND c,int x,int y,int width,int height) { viewport.place(c,x,y,width,height); };
+        place(heading,24,24,content,42);place(intro,24,78,content,48);
+        place(actionLabel,24,140,content,22);place(action,24,168,content,180);
+        int dateWidth=narrow?content:(content-20)*3/5;
+        place(dateLabel,24,222,dateWidth,22);place(date,24,250,dateWidth,32);
+        int timeX=narrow?24:44+dateWidth,timeY=narrow?300:222;
+        place(timeLabel,timeX,timeY,narrow?content:content-dateWidth-20,22);
+        place(time,timeX,timeY+28,narrow?content:content-dateWidth-20,32);
+        int top=narrow?382:310;
+        if(narrow) {
+            place(scheduleButton,24,top,content,44);place(cancelButton,24,top+56,content,44);
+        } else {
+            place(scheduleButton,24,top,(content-12)/2,44);
+            place(cancelButton,30+content/2,top,(content-12)/2,44);
+        }
+        int statusY=top+(narrow?120:64);
+        place(status,24,statusY,content,76);place(hint,24,statusY+88,content,narrow?122:94);
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
     void setStatus(const std::wstring& value,bool failed=false) {
         if(value==statusValue&&failed==error)return;
@@ -152,8 +163,8 @@ struct PowerWindow::Impl {
     LRESULT dispatch(UINT message,WPARAM w,LPARAM l) {
         switch(message) {
         case WM_CREATE:controls();layout();return 0;
-        case WM_SIZE:if(hint)layout();return 0;
-        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={px(600),px(600)};return 0;
+        case WM_SIZE:if(hint&&w!=SIZE_MINIMIZED)layout();return 0;
+        case WM_GETMINMAXINFO:ui::minimumClientSize(window,l,dpi,400,280);return 0;
         case WM_DPICHANGED:{dpi=HIWORD(w);fonts();auto r=reinterpret_cast<RECT*>(l);SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);layout();return 0;}
         case WM_SETTINGCHANGE:case WM_THEMECHANGED:theme();return 0;
         case WM_COMMAND:
@@ -196,11 +207,11 @@ void PowerWindow::show(HWND owner) {
         WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Impl::procedure;wc.hInstance=instance;
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.lpszClassName=L"Tandone.PowerSchedule";
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("Could not register the power scheduler.");
-        HDC dc=GetDC(owner);impl_->dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(owner,dc);
-        RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
+        impl_->dpi=ui::windowDpi(owner);
+        RECT work=ui::monitorWorkArea(owner);
         int width=std::min(impl_->px(640),static_cast<int>(work.right-work.left));
         int height=std::min(impl_->px(600),static_cast<int>(work.bottom-work.top));
-        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Power schedule - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
+        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Power schedule - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VSCROLL,
             work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,nullptr,nullptr,instance,impl_.get()))
             throw std::runtime_error("Could not open the power scheduler.");
     }

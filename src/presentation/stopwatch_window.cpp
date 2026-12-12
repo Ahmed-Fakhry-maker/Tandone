@@ -1,6 +1,7 @@
 #include "stopwatch_window.h"
 #include "../domain/stopwatch.h"
 #include "theme.h"
+#include "responsive_layout.h"
 #include "message_dialog.h"
 #include <commctrl.h>
 #include <commdlg.h>
@@ -44,6 +45,7 @@ struct StopwatchWindow::Impl {
         for (HFONT f : {normal,clockFont,smallFont}) if(f) DeleteObject(f);
         if(canvas) DeleteObject(canvas);
     }
+    ui::ResponsiveLayout viewport;
     int px(int n) const { return MulDiv(n,dpi,96); }
     HWND control(const wchar_t* kind,const wchar_t* name,int id,DWORD style) {
         HWND result=CreateWindowExW(0,kind,name,WS_CHILD|WS_VISIBLE|style,0,0,0,0,
@@ -58,7 +60,7 @@ struct StopwatchWindow::Impl {
                 OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,face);
         };
         normal=make(15,FW_NORMAL,L"Segoe UI"); smallFont=make(12,FW_NORMAL,L"Segoe UI");
-        clockFont=make(45,FW_SEMIBOLD,L"Consolas");
+        clockFont=make(38,FW_SEMIBOLD,L"Consolas");
         for(HWND c:{toggle,lap,reset,copy,exportButton,pin,list,detail,stats,previous,next,pageLabel})
             SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(normal),TRUE);
         SendMessageW(display,WM_SETFONT,reinterpret_cast<WPARAM>(clockFont),TRUE);
@@ -75,11 +77,11 @@ struct StopwatchWindow::Impl {
     }
     void controls() {
         auto button=[&](const wchar_t* name,int id){ return control(L"BUTTON",name,id,WS_TABSTOP|BS_OWNERDRAW); };
-        display=control(L"STATIC",L"00:00:00.00",0,SS_CENTER|SS_CENTERIMAGE);
-        detail=control(L"STATIC",L"Ready  /  Current lap  00:00:00.00",0,SS_CENTER|SS_CENTERIMAGE);
+        display=control(L"STATIC",L"00:00:00.00",0,SS_CENTER);
+        detail=control(L"STATIC",L"Ready  /  Current lap  00:00:00.00",0,SS_CENTER);
         toggle=button(L"Start",Toggle); lap=button(L"Lap",Lap); reset=button(L"Reset",Reset);
         pin=button(L"Keep on top: Off",Pin);
-        stats=control(L"STATIC",L"No laps yet. Start the stopwatch, then record a lap.",0,SS_CENTER|SS_CENTERIMAGE);
+        stats=control(L"STATIC",L"No laps yet. Start the stopwatch, then record a lap.",0,SS_CENTER);
         list=control(WC_LISTVIEWW,L"Recorded stopwatch laps",Laps,WS_TABSTOP|WS_BORDER|LVS_REPORT|LVS_OWNERDATA|LVS_SINGLESEL|LVS_SHOWSELALWAYS);
         ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);
         const wchar_t* names[]={L"Lap",L"Lap time",L"Split / total",L"Mark"};
@@ -88,29 +90,31 @@ struct StopwatchWindow::Impl {
             column.pszText=const_cast<wchar_t*>(names[i]); ListView_InsertColumn(list,i,&column);
         }
         previous=button(L"Previous",Previous); next=button(L"Next",Next);
-        pageLabel=control(L"STATIC",L"",0,SS_CENTER|SS_CENTERIMAGE);
+        pageLabel=control(L"STATIC",L"",0,SS_CENTER);
         copy=button(L"Copy results",Copy); exportButton=button(L"Export CSV",Export);
         hint=control(L"STATIC",L"Space: start/pause   L: lap   R: reset   Ctrl+C: copy   Ctrl+E: export\r\nEsc: hide (keeps running). Closing Tandone ends this session.",0,SS_CENTER);
-        fonts(); theme(); updateLaps(); update();
+        fonts(); theme(); updateLaps(); update();viewport.attach(window,[this]{layout();});
     }
     void layout() {
         RECT client{}; GetClientRect(window,&client);
-        int w=MulDiv(client.right,96,dpi),h=MulDiv(client.bottom,96,dpi),content=w-48;
-        auto place=[&](HWND c,int x,int y,int width,int height){MoveWindow(c,px(x),px(y),px(width),px(height),TRUE);};
-        place(display,24,25,content,70); place(detail,24,100,content,28);
-        int center=w/2;
-        place(toggle,center-172,148,128,44); place(lap,center-32,148,96,44); place(reset,center+76,148,96,44);
-        place(pin,w-198,205,174,30); place(stats,24,247,content,50);
-        place(list,24,311,content,h-465);
+        int w=MulDiv(client.right,96,dpi),content=w-48;
+        int h=viewport.begin(window,dpi,650);
+        auto place=[&](HWND c,int x,int y,int width,int height){viewport.place(c,x,y,width,height);};
+        place(display,24,25,content,70); place(detail,24,100,content,48);
+        int buttonWidth=(content-24)/3;
+        place(toggle,24,160,buttonWidth,44);place(lap,36+buttonWidth,160,buttonWidth,44);place(reset,48+2*buttonWidth,160,buttonWidth,44);
+        place(pin,w-198,217,174,32);place(stats,24,261,content,68);
+        place(list,24,341,content,h-519);
         int available=px(content)-GetSystemMetrics(SM_CXVSCROLL)-4;
-        ListView_SetColumnWidth(list,0,available*14/100);
-        ListView_SetColumnWidth(list,1,available*31/100);
-        ListView_SetColumnWidth(list,2,available*31/100);
-        ListView_SetColumnWidth(list,3,available*24/100);
-        place(previous,24,h-145,90,28); place(pageLabel,118,h-145,content-188,28); place(next,w-114,h-145,90,28);
-        place(copy,24,h-104,(content-12)/2,35); place(exportButton,30+(content/2),h-104,(content-12)/2,35);
-        place(hint,24,h-57,content,46);
-        InvalidateRect(window,nullptr,TRUE);
+        // Keep full time strings readable; the native list scrolls horizontally on narrow windows.
+        ListView_SetColumnWidth(list,0,std::max(px(48),available*14/100));
+        ListView_SetColumnWidth(list,1,std::max(px(118),available*31/100));
+        ListView_SetColumnWidth(list,2,std::max(px(118),available*31/100));
+        ListView_SetColumnWidth(list,3,std::max(px(78),available*24/100));
+        place(previous,24,h-166,90,30);place(pageLabel,118,h-166,content-188,30);place(next,w-114,h-166,90,30);
+        place(copy,24,h-122,(content-12)/2,36);place(exportButton,30+content/2,h-122,(content-12)/2,36);
+        place(hint,24,h-74,content,62);
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
     void update() {
         auto now=monotonicMilliseconds(); auto elapsed=clock.elapsed(now);
@@ -228,9 +232,9 @@ struct StopwatchWindow::Impl {
     }
     LRESULT dispatch(UINT message,WPARAM w,LPARAM l) {
         switch(message) {
-        case WM_CREATE:{HDC dc=GetDC(window);dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(window,dc);controls();layout();return 0;}
-        case WM_SIZE:if(list)layout();return 0;
-        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={px(640),px(660)};return 0;
+        case WM_CREATE:{dpi=ui::windowDpi(window);controls();layout();return 0;}
+        case WM_SIZE:if(list&&w!=SIZE_MINIMIZED)layout();return 0;
+        case WM_GETMINMAXINFO:ui::minimumClientSize(window,l,dpi,400,280);return 0;
         case WM_DPICHANGED:{dpi=HIWORD(w);fonts();auto r=reinterpret_cast<RECT*>(l);SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);layout();return 0;}
         case WM_SETTINGCHANGE:theme();return 0;
         case WM_TIMER:if(w==1&&!IsIconic(window)&&IsWindowVisible(window))update();return 0;
@@ -274,11 +278,11 @@ void StopwatchWindow::show(HWND owner) {
         WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Impl::procedure;wc.hInstance=instance;
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.lpszClassName=L"Tandone.Stopwatch";
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("Could not register the stopwatch window.");
-        HDC dc=GetDC(owner);impl_->dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(owner,dc);
-        RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
+        impl_->dpi=ui::windowDpi(owner);
+        RECT work=ui::monitorWorkArea(owner);
         int width=std::min(impl_->px(720),static_cast<int>(work.right-work.left));
         int height=std::min(impl_->px(760),static_cast<int>(work.bottom-work.top));
-        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Stopwatch - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
+        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Stopwatch - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VSCROLL,
             work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,nullptr,nullptr,instance,impl_.get()))
             throw std::runtime_error("Could not open the stopwatch.");
     }

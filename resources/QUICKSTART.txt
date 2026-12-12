@@ -21,7 +21,9 @@ notify. Delivered reminders do not repeat unless the schedule changes.
 Times use the Windows local time zone. Dates skipped by clock changes are
 rejected. A reminder already in the past appears shortly after saving.
 
-Search works within the current view. Important shows unfinished starred tasks;
+Use the To-do lists dropdown in the sidebar for All tasks, Important, or
+Completed, with a count for each view. Search works within the current view.
+Important shows unfinished starred tasks;
 Completed shows finished tasks. Large lists use pages of 128 tasks.
 
 PRAYER TIMES

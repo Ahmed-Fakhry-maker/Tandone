@@ -1,5 +1,6 @@
 #include "prayer_window.h"
 #include "theme.h"
+#include "responsive_layout.h"
 #include "message_dialog.h"
 #include "../platform/adhan_audio.h"
 #include "../platform/google_time.h"
@@ -20,7 +21,7 @@ enum { SearchCity=1001, Results, Method, School, Apply, Cancel, Forget, Change, 
        Reminder=1050, Preview, FirstRow=1100 };
 const int reminderMinutes[]={0,5,10,15,30};
 const wchar_t* reminderNames[]={L"Off",L"5 minutes before",L"10 minutes before",L"15 minutes before",L"30 minutes before"};
-const wchar_t* adhan=L"\u0623\u0630\u0627\u0646 \u0627\u0644\u0634\u064a\u062e \u0639\u0644\u064a \u0627\u0644\u0645\u0644\u0627";
+const wchar_t* adhan=L"Adhan by Sheikh Ali Al Mulla";
 const wchar_t* names[]={L"Fajr",L"Dhuhr",L"Asr",L"Maghrib",L"Isha"};
 const wchar_t* periods[]={L"Dawn",L"Noon",L"Afternoon",L"Sunset",L"Night"};
 const wchar_t* methods[]={L"Automatic by city",L"Muslim World League",L"Egyptian General Authority of Survey",
@@ -227,6 +228,7 @@ struct PrayerWindow::Impl {
         display();
     }
 
+    ui::ResponsiveLayout viewport;
     int px(int value) const {return MulDiv(value,dpi,96);}
     HWND control(const wchar_t* type,const wchar_t* text,int id,DWORD style,DWORD ex=0) {
         auto child=CreateWindowExW(ex,type,text,WS_CHILD|style,0,0,0,0,window,
@@ -280,28 +282,38 @@ struct PrayerWindow::Impl {
         banner=control(L"STATIC",L"",Banner,SS_OWNERDRAW);
         for(int i=0;i<prayer::Count;++i)rows[i]=control(L"STATIC",L"",FirstRow+i,SS_OWNERDRAW);
         note=label(L"");
-        reminderLabel=label((std::wstring(adhan)+L" reminder (keep Tandone open)").c_str());
+        reminderLabel=label(L"Adhan reminder (keep Tandone open)");
         reminder=control(L"COMBOBOX",L"",Reminder,WS_TABSTOP|CBS_DROPDOWNLIST);
         for(auto text:reminderNames)SendMessageW(reminder,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text));
         preview=button(L"Preview Adhan",Preview);
-        theme();fonts();
+        theme();fonts();viewport.attach(window,[this]{layout();});
     }
     void layout() {
         RECT client{};GetClientRect(window,&client);
-        int w=MulDiv(client.right,96,dpi),h=MulDiv(client.bottom,96,dpi);
+        int w=MulDiv(client.right,96,dpi);
         int width=std::min(w-48,620),x=(w-width)/2;
+        bool narrow=width<440;
+        int h=viewport.begin(window,dpi,editing?(narrow?760:640):680);
         auto place=[&](HWND c,int left,int y,int size,int height) {
-            MoveWindow(c,px(x+left),px(y),px(size),px(height),TRUE);
+            viewport.place(c,x+left,y,size,height);
         };
         place(heading,0,17,width-158,40);
         if(editing) {
             place(intro,0,62,width,38);
             place(searchLabel,0,103,width,22);place(search,0,131,width,31);
-            place(results,0,168,width,h-364);place(empty,0,168,width,h-364);
-            place(methodLabel,0,h-174,width-145,22);place(method,0,h-146,width-145,220);
-            place(schoolLabel,width-130,h-174,130,22);place(school,width-130,h-146,130,100);
-            place(status,0,h-111,width,40);
-            place(forget,0,h-64,140,40);place(cancel,width-270,h-64,90,40);place(apply,width-168,h-64,168,40);
+            int footer=narrow?h-330:h-196;
+            place(results,0,168,width,footer-180);place(empty,0,168,width,footer-180);
+            if(narrow) {
+                place(methodLabel,0,footer,width,22);place(method,0,footer+28,width,220);
+                place(schoolLabel,0,footer+66,width,22);place(school,0,footer+94,width,100);
+                place(status,0,h-186,width,56);
+                place(forget,0,h-120,width,40);place(cancel,0,h-64,90,40);place(apply,102,h-64,width-102,40);
+            } else {
+                place(methodLabel,0,h-174,width-145,22);place(method,0,h-146,width-145,220);
+                place(schoolLabel,width-130,h-174,130,22);place(school,width-130,h-146,130,100);
+                place(status,0,h-111,width,40);
+                place(forget,0,h-64,140,40);place(cancel,width-270,h-64,90,40);place(apply,width-168,h-64,168,40);
+            }
         } else {
             place(change,width-150,17,150,37);
             place(city,0,63,width,24);place(date,0,90,width,23);
@@ -338,7 +350,7 @@ struct PrayerWindow::Impl {
             r.left=px(122);
             ui::label(dc,periods[i],r,normal,muted);
             ui::label(dc,labels[i],r,bold,text,DT_RIGHT);
-            if(next&&labels[i].size()==5){r.right-=px(105);ui::label(dc,L"Next",r,smallFont,palette.highContrast?text:palette.accent,DT_RIGHT);}
+            if(next&&labels[i].size()==5&&r.right>px(400)){r.right-=px(105);ui::label(dc,L"Next",r,smallFont,palette.highContrast?text:palette.accent,DT_RIGHT);}
         } else {
             bool primary=id==Apply,disabled=item.itemState&ODS_DISABLED,pressed=item.itemState&ODS_SELECTED;
             auto bg=disabled?palette.disabledSurface:primary?(pressed?palette.accentPressed:palette.accent):
@@ -354,7 +366,7 @@ struct PrayerWindow::Impl {
         switch(message) {
         case WM_CREATE:controls();return 0;
         case WM_SIZE:if(note&&!IsIconic(window))layout();return 0;
-        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={px(500),px(610)};return 0;
+        case WM_GETMINMAXINFO:ui::minimumClientSize(window,l,dpi,400,280);return 0;
         case WM_DPICHANGED:{
             dpi=HIWORD(w);fonts();auto r=reinterpret_cast<RECT*>(l);
             SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
@@ -420,13 +432,13 @@ void PrayerWindow::show(HWND owner) {
         wc.lpszClassName=L"Tandone.PrayerTimes";
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)
             throw std::runtime_error("Could not register the prayer times window.");
-        HDC dc=GetDC(owner);impl_->dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(owner,dc);
+        impl_->dpi=ui::windowDpi(owner);
         MONITORINFO monitor{};monitor.cbSize=sizeof(monitor);
         GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor);
         auto r=monitor.rcWork;
         int width=std::min(impl_->px(564),static_cast<int>(r.right-r.left));
         int height=std::min(impl_->px(700),static_cast<int>(r.bottom-r.top));
-        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Prayer times - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
+        if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Prayer times - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VSCROLL,
             r.left+(r.right-r.left-width)/2,r.top+(r.bottom-r.top-height)/2,width,height,owner,nullptr,instance,impl_.get()))
             throw std::runtime_error("Could not open prayer times.");
     }

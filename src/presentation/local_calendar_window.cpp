@@ -1,5 +1,6 @@
 #include "local_calendar_window.h"
 #include "theme.h"
+#include "responsive_layout.h"
 #include "message_dialog.h"
 #include "../domain/civil_calendar.h"
 #include "../domain/umm_al_qura.h"
@@ -26,13 +27,14 @@ struct LocalCalendarWindow::Impl {
     HBRUSH canvas=nullptr;
     ui::Palette palette;
     GoogleClock& googleClock;
-    int dpi=96,selected=firstAllowed,todayDay=0,cellDays[84]{},scrollY=0;
+    int dpi=96,selected=firstAllowed,todayDay=0,cellDays[84]{};
     civil::Date months[2]{{1971,1,1},{1390,11,1}};
     bool updating=false,pendingNow=false,followingToday=false;
     HWND hovered=nullptr;
     std::function<void(SYSTEMTIME)> onApply;
     explicit Impl(GoogleClock& source):googleClock(source){}
     ~Impl(){if(IsWindow(window))DestroyWindow(window);destroyFonts();if(canvas)DeleteObject(canvas);}
+    ui::ResponsiveLayout viewport;
     int px(int n)const{return MulDiv(n,dpi,96);}
     void destroyFonts(){for(auto f:{normal,title,large})if(f)DeleteObject(f);normal=title=large=nullptr;}
     void fonts() {
@@ -59,7 +61,7 @@ struct LocalCalendarWindow::Impl {
             self->hovered=hwnd;TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};TrackMouseEvent(&track);InvalidateRect(hwnd,nullptr,FALSE);
         }
         if(message==WM_MOUSELEAVE){self->hovered=nullptr;InvalidateRect(hwnd,nullptr,FALSE);}
-        if(message==WM_SETFOCUS){self->ensureVisible(hwnd);InvalidateRect(hwnd,nullptr,FALSE);}
+        if(message==WM_SETFOCUS){self->viewport.ensureVisible(hwnd);InvalidateRect(hwnd,nullptr,FALSE);}
         if(message==WM_KILLFOCUS)InvalidateRect(hwnd,nullptr,FALSE);
         if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,buttonProcedure,1);
         return DefSubclassProc(hwnd,message,w,l);
@@ -86,40 +88,57 @@ struct LocalCalendarWindow::Impl {
         SendMessageA(time,DTM_SETFORMATA,0,reinterpret_cast<LPARAM>("HH:mm:ss"));
         note=label(L"");
         today=button(L"Now",Today);syncClock=button(L"Sync Google",SyncClock);apply=button(L"Use for task",Apply);close=button(L"Close",Close);
-        fonts();tick();
+        fonts();tick();viewport.attach(window,[this]{layout();});
     }
-    void place(HWND child,int x,int y,int w,int h){MoveWindow(child,px(x),px(y-scrollY),px(w),px(h),TRUE);}
-    void ensureVisible(HWND control) {
-        RECT bounds{},client{};GetWindowRect(control,&bounds);MapWindowPoints(nullptr,window,reinterpret_cast<POINT*>(&bounds),2);GetClientRect(window,&client);
-        int delta=bounds.top<px(8)?bounds.top-px(8):bounds.bottom>client.bottom-px(8)?bounds.bottom-client.bottom+px(8):0;
-        if(delta){scrollY+=MulDiv(delta,96,dpi);layout();}
-    }
+    bool stacked=false;
+    int panelWidth=0,panelTop=116,secondPanelTop=116;
+    void place(HWND child,int x,int y,int w,int h){viewport.place(child,x,y,w,h);}
     void layout() {
-        RECT r{};GetClientRect(window,&r);int width=MulDiv(r.right,96,dpi),height=MulDiv(r.bottom,96,dpi);
-        int contentHeight=std::max(710,height);
-        scrollY=std::max(0,std::min(scrollY,contentHeight-height));
-        SCROLLINFO scroll{};scroll.cbSize=sizeof(scroll);scroll.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;scroll.nMin=0;scroll.nMax=contentHeight-1;scroll.nPage=static_cast<UINT>(height);scroll.nPos=scrollY;SetScrollInfo(window,SB_VERT,&scroll,TRUE);
-        GetClientRect(window,&r);width=MulDiv(r.right,96,dpi);
-        int content=width-48,panelWidth=(content-24)/2;
-        place(heading,24,18,150,40);place(forceWindows,184,18,188,36);
-        place(clock,width-320,18,296,40);place(intro,24,66,content,44);
+        RECT r{};GetClientRect(window,&r);int width=MulDiv(r.right,96,dpi),content=width-48;
+        stacked=width<740;
+        bool narrow=width<520;
+        panelTop=narrow?212:116;secondPanelTop=panelTop+(stacked?316:0);
+        int below=secondPanelTop+316;
+        int fields=below+64;
+        int noteTop=fields+(stacked?132:64);
+        int minimumHeight=noteTop+(stacked?200:145);
+        int height=viewport.begin(window,dpi,minimumHeight);
+        panelWidth=stacked?content:(content-24)/2;
+        place(heading,24,18,150,40);
+        if(narrow) {
+            place(clock,24,64,content,40);place(forceWindows,24,112,content,36);place(intro,24,160,content,44);
+        } else {
+            place(forceWindows,184,18,188,36);place(clock,width-320,18,296,40);
+            // Mid-size windows use a separate clock row to avoid the title and sync action.
+            if(width<740) {place(clock,24,62,content,40);place(intro,24,108,content,44);panelTop=164;secondPanelTop=panelTop+316;}
+            else place(intro,24,66,content,44);
+        }
+        // All vertical anchors are derived from the final panel positions.
+        below=secondPanelTop+316;fields=below+64;noteTop=fields+(stacked?132:64);
+        height=viewport.begin(window,dpi,noteTop+(stacked?200:145));
         for(int p=0;p<2;++p) {
-            int x=24+p*(panelWidth+24);
-            place(kind[p],x,116,panelWidth,24);
-            place(previous[p],x,150,68,32);place(monthTitle[p],x+72,150,panelWidth-130,32);place(next[p],x+panelWidth-54,150,54,32);
+            int x=24+(stacked?0:p*(panelWidth+24)),y=p?secondPanelTop:panelTop;
+            place(kind[p],x,y,panelWidth,24);
+            place(previous[p],x,y+34,68,32);place(monthTitle[p],x+72,y+34,panelWidth-130,32);place(next[p],x+panelWidth-54,y+34,54,32);
             for(int i=0;i<42;++i) {
                 int left=i%7*panelWidth/7,right=(i%7+1)*panelWidth/7;
-                place(cells[p*42+i],x+left,218+i/7*34,right-left-3,31);
+                place(cells[p*42+i],x+left,y+102+i/7*34,right-left-3,31);
             }
         }
-        place(gregorianText,24,432,content,23);place(hijriText,24,459,content,23);
-        place(dateLabel,24,496,panelWidth,21);place(timeLabel,48+panelWidth,496,panelWidth,21);
-        place(date,24,521,panelWidth,32);place(time,48+panelWidth,521,panelWidth,32);
-        place(note,24,565,content,78);
-        place(today,24,contentHeight-51,88,34);place(syncClock,124,contentHeight-51,124,34);place(apply,width-256,contentHeight-51,132,34);place(close,width-112,contentHeight-51,88,34);
-        InvalidateRect(window,nullptr,FALSE);
+        place(gregorianText,24,below,content,27);place(hijriText,24,below+30,content,27);
+        place(dateLabel,24,fields,stacked?content:panelWidth,21);place(date,24,fields+25,stacked?content:panelWidth,32);
+        int timeX=stacked?24:48+panelWidth,timeY=fields+(stacked?66:0);
+        place(timeLabel,timeX,timeY,stacked?content:panelWidth,21);place(time,timeX,timeY+25,stacked?content:panelWidth,32);
+        place(note,24,noteTop,content,stacked?96:78);
+        if(stacked) {
+            int buttonWidth=(content-12)/2;
+            place(today,24,height-101,buttonWidth,36);place(syncClock,36+buttonWidth,height-101,buttonWidth,36);
+            place(apply,24,height-53,buttonWidth,36);place(close,36+buttonWidth,height-53,buttonWidth,36);
+        } else {
+            place(today,24,height-51,88,34);place(syncClock,124,height-51,124,34);place(apply,width-256,height-51,132,34);place(close,width-112,height-51,88,34);
+        }
+        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
-    void scroll(int delta) {scrollY+=delta;layout();}
     SYSTEMTIME selectedTime()const {
         SYSTEMTIME value{};DateTime_GetSystemtime(time,&value);auto day=civil::gregorianDate(selected);
         value.wYear=static_cast<WORD>(day.year);value.wMonth=static_cast<WORD>(day.month);value.wDay=static_cast<WORD>(day.day);value.wMilliseconds=0;
@@ -229,20 +248,11 @@ struct LocalCalendarWindow::Impl {
     LRESULT dispatch(UINT message,WPARAM w,LPARAM l) {
         switch(message) {
         case WM_CREATE:controls();layout();return 0;
-        case WM_SIZE:if(close)layout();return 0;
-        case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={px(780),px(420)};return 0;
+        case WM_SIZE:if(close&&w!=SIZE_MINIMIZED)layout();return 0;
+        case WM_GETMINMAXINFO:ui::minimumClientSize(window,l,dpi,400,280);return 0;
         case WM_DPICHANGED:{dpi=HIWORD(w);fonts();auto r=reinterpret_cast<RECT*>(l);SetWindowPos(window,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);layout();return 0;}
         case WM_SHOWWINDOW:if(w){googleClock.sync();tick();if(!SetTimer(window,1,250,nullptr))throw std::runtime_error("Could not start the calendar clock.");}else KillTimer(window,1);return 0;
         case WM_TIMER:googleClock.sync();tick();return 0;
-        case WM_MOUSEWHEEL:scroll(-GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*68);return 0;
-        case WM_VSCROLL:{
-            RECT r{};GetClientRect(window,&r);int page=std::max(34,MulDiv(r.bottom,96,dpi)-34);
-            switch(LOWORD(w)) {
-            case SB_LINEUP:scroll(-34);break;case SB_LINEDOWN:scroll(34);break;
-            case SB_PAGEUP:scroll(-page);break;case SB_PAGEDOWN:scroll(page);break;
-            case SB_TOP:scrollY=0;layout();break;case SB_BOTTOM:scrollY=710;layout();break;
-            case SB_THUMBTRACK:case SB_THUMBPOSITION:{SCROLLINFO info{};info.cbSize=sizeof(info);info.fMask=SIF_TRACKPOS;GetScrollInfo(window,SB_VERT,&info);scrollY=info.nTrackPos;layout();break;}
-            }return 0;}
         case WM_COMMAND:
             if(!updating&&LOWORD(w)==DateField&&HIWORD(w)==EN_CHANGE)pendingNow=followingToday=false;
             if(!updating&&LOWORD(w)==DateField&&HIWORD(w)==EN_KILLFOCUS){civil::Date parsed{};if(civil::parseISO(windowText(date),parsed))select(civil::gregorianDay(parsed));}
@@ -250,9 +260,12 @@ struct LocalCalendarWindow::Impl {
             return 0;
         case WM_NOTIFY:if(!updating&&reinterpret_cast<NMHDR*>(l)->hwndFrom==time&&reinterpret_cast<NMHDR*>(l)->code==DTN_DATETIMECHANGE)pendingNow=followingToday=false;return 0;
         case WM_DRAWITEM:drawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(l));return TRUE;
-        case WM_PAINT:{PAINTSTRUCT state{};HDC dc=BeginPaint(window,&state);RECT r{};GetClientRect(window,&r);int panelWidth=(MulDiv(r.right,96,dpi)-72)/2;
+        case WM_PAINT:{PAINTSTRUCT state{};HDC dc=BeginPaint(window,&state);
             const wchar_t* days[]={L"Sun",L"Mon",L"Tue",L"Wed",L"Thu",L"Fri",L"Sat"};
-            for(int p=0;p<2;++p)for(int i=0;i<7;++i){int x=24+p*(panelWidth+24)+i*panelWidth/7;RECT cell{px(x),px(190-scrollY),px(x+panelWidth/7),px(216-scrollY)};ui::label(dc,days[i],cell,normal,palette.muted,DT_CENTER);}
+            for(int p=0;p<2;++p)for(int i=0;i<7;++i){
+                int x=24+(stacked?0:p*(panelWidth+24))+i*panelWidth/7,y=(p?secondPanelTop:panelTop)+74-viewport.offset();
+                RECT cell{px(x),px(y),px(x+panelWidth/7),px(y+26)};ui::label(dc,days[i],cell,normal,palette.muted,DT_CENTER);
+            }
             EndPaint(window,&state);return 0;}
         case WM_CTLCOLORSTATIC:{auto dc=reinterpret_cast<HDC>(w);SetTextColor(dc,palette.text);SetBkColor(dc,palette.canvas);return reinterpret_cast<LRESULT>(canvas);}
         case WM_ERASEBKGND:{RECT r{};GetClientRect(window,&r);FillRect(reinterpret_cast<HDC>(w),&r,canvas);return 1;}
@@ -277,7 +290,7 @@ void LocalCalendarWindow::show(HWND owner,SYSTEMTIME initial,std::function<void(
         auto instance=reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(owner,GWLP_HINSTANCE));
         WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=Impl::procedure;wc.hInstance=instance;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));wc.lpszClassName=L"Tandone.LocalCalendar";
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("Could not register the local calendar.");
-        HDC dc=GetDC(owner);impl_->dpi=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(owner,dc);
+        impl_->dpi=ui::windowDpi(owner);
         MONITORINFO monitor{};monitor.cbSize=sizeof(monitor);GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor);auto area=monitor.rcWork;
         int width=std::min(impl_->px(840),static_cast<int>(area.right-area.left)),height=std::min(impl_->px(766),static_cast<int>(area.bottom-area.top));
         if(!CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"Calendar - Tandone",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VSCROLL,area.left+(area.right-area.left-width)/2,area.top+(area.bottom-area.top-height)/2,width,height,owner,nullptr,instance,impl_.get()))throw std::runtime_error("Could not open the local calendar.");
