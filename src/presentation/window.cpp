@@ -10,6 +10,7 @@
 #include <uxtheme.h>
 #include "../platform/reminder.h"
 #include "../platform/prayer_background.h"
+#include "../platform/executable_location.h"
 #include "../platform/google_time.h"
 #include <gdiplus.h>
 #include <windowsx.h>
@@ -66,6 +67,8 @@ struct MainWindow::Impl {
     LocalCalendarWindow localCalendar;
     PrayerWindow prayers;
     PrayerTray prayerTray;
+    std::wstring startupExecutable;
+    DWORD startupChecked=0;
     bool automaticPrayerStartup=false,startupKnown=false,startupRegistered=false,prayerBackgroundOnly=false;
     DWORD startupRetryStarted=0;
     bool startupRetryPending=false;
@@ -791,13 +794,15 @@ struct MainWindow::Impl {
             if(!prayerTray.add(window))notice(L"Could not add the Adhan tray icon. Keep Tandone open for reminders.",true);
         } else prayerTray.remove();
         if(!automaticPrayerStartup||(startupRetryPending&&static_cast<DWORD>(GetTickCount()-startupRetryStarted)<60000)||
-           (startupKnown&&startupRegistered==enabled))return;
+           (startupKnown&&startupRegistered==enabled&&(!enabled||static_cast<DWORD>(GetTickCount()-startupChecked)<60000)))return;
         try {
-            wchar_t executable[32768]{};
-            DWORD length=GetModuleFileNameW(nullptr,executable,32768);
-            if(!length||length>=32768)throw std::runtime_error("Could not find Tandone for automatic Adhan startup.");
+            // Recheck each minute so moving the app folder does not break the next sign-in.
+            startupChecked=GetTickCount();
+            const std::wstring executable=enabled?executableLocation().current():L"";
+            if(startupKnown&&startupRegistered==enabled&&(executable.empty()||executable==startupExecutable))return;
+            if(enabled&&executable.empty())throw std::runtime_error("Could not find Tandone for automatic Adhan startup.");
             registerPrayerStartup(enabled,executable);
-            startupRegistered=enabled;startupKnown=true;startupRetryPending=false;
+            startupExecutable=executable;startupRegistered=enabled;startupKnown=true;startupRetryPending=false;
         } catch(const std::exception& error) {startupRetryStarted=GetTickCount();startupRetryPending=true;report(error);}
     }
     void restoreFromTray() {

@@ -1,5 +1,6 @@
 #include "platform/windows_util.h"
 #include "platform/google_time.h"
+#include "platform/executable_location.h"
 #include "platform/prayer_background.h"
 #include "infrastructure/sqlite_repository.h"
 #include "infrastructure/google_calendar_gateway.h"
@@ -69,6 +70,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR arguments,int showCommand)
         try {return static_cast<int>(dayapp::runClockHelper());}
         catch(...) {return ERROR_GEN_FAILURE;}
     }
+    dayapp::executableLocation();
     // Manifest provides DPI awareness; dynamic calls are unnecessary on older SDKs.
     INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES|ICC_DATE_CLASSES};InitCommonControlsEx(&controls);
     Gdiplus::GdiplusStartupInput startup;ULONG_PTR token=0;

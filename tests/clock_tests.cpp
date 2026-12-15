@@ -1,6 +1,8 @@
 #include "../src/domain/ntp_time.h"
 #include "../src/platform/google_time.h"
 #include "../src/platform/task_time.h"
+#include "../src/platform/executable_location.h"
+#include <shellapi.h>
 #include <iostream>
 #include <functional>
 #include <cstring>
@@ -12,12 +14,56 @@ void stamp(NtpPacket& packet,int offset,std::int64_t utc) {
     std::uint64_t seconds=static_cast<std::uint64_t>(utc/1000+2208988800LL),fraction=(static_cast<std::uint64_t>(utc%1000)<<32)/1000;
     for(int i=3;i>=0;--i){packet[offset+i]=static_cast<unsigned char>(seconds);seconds>>=8;packet[offset+4+i]=static_cast<unsigned char>(fraction);fraction>>=8;}
 }
+DWORD launch(const std::wstring& path,const wchar_t* parameters) {
+    SHELLEXECUTEINFOW info{};info.cbSize=sizeof(info);info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_NO_UI;
+    info.lpFile=path.c_str();info.lpParameters=parameters;info.nShow=SW_HIDE;
+    if(!ShellExecuteExW(&info))return GetLastError();
+    DWORD result=ERROR_GEN_FAILURE;
+    if(info.hProcess){if(WaitForSingleObject(info.hProcess,15000)==WAIT_OBJECT_0)GetExitCodeProcess(info.hProcess,&result);CloseHandle(info.hProcess);}
+    return result;
+}
+std::wstring modulePath() {wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);return path;}
+std::wstring parentOf(const std::wstring& path){return path.substr(0,path.find_last_of(L"\\/"));}
+// Runs as a copy: rename our own folder, then relaunch as the clock helper does.
+int relocateSelf() {
+    executableLocation();
+    const auto stale=modulePath(),folder=parentOf(stale),moved=parentOf(folder)+L"\\renamed";
+    SetCurrentDirectoryW(parentOf(parentOf(folder)).c_str());
+    if(!MoveFileW(folder.c_str(),moved.c_str()))return 101;
+    if(launch(stale,L"--relocated")!=ERROR_FILE_NOT_FOUND&&launch(stale,L"--relocated")!=ERROR_PATH_NOT_FOUND)return 102;
+    if(lstrcmpiW(parentOf(executableLocation().current()).c_str(),moved.c_str()))return 103;
+    return launch(executableLocation().current(),L"--relocated")==77?0:104;
+}
+void relocation() {
+    wchar_t temporary[MAX_PATH]{},expanded[MAX_PATH]{};GetTempPathW(MAX_PATH,temporary);
+    // Final paths use long names; TEMP may contain an 8.3 component.
+    GetLongPathNameW(temporary,expanded,MAX_PATH);
+    const auto root=std::wstring(expanded)+L"Tandone.ClockTests."+number(GetCurrentProcessId());
+    const auto original=root+L"\\original",moved=root+L"\\renamed";
+    ensureDirectory(root);ensureDirectory(original);
+    const auto source=original+L"\\clock_tests.exe",target=moved+L"\\clock_tests.exe";
+    bool copied=CopyFileW(modulePath().c_str(),source.c_str(),TRUE)!=FALSE;
+    ExecutableLocation location(source);
+    bool unmoved=location.current()==source;
+    DWORD result=copied?launch(source,L"--relocate"):ERROR_GEN_FAILURE;
+    bool followed=!lstrcmpiW(location.current().c_str(),target.c_str());
+    for(int i=0;i<20&&!DeleteFileW(target.c_str())&&GetLastError()==ERROR_ACCESS_DENIED;++i)Sleep(100);
+    bool missing=location.current().empty();
+    DeleteFileW(source.c_str());RemoveDirectoryW(original.c_str());RemoveDirectoryW(moved.c_str());RemoveDirectoryW(root.c_str());
+    expect(copied&&unmoved,"An unmoved executable keeps its path");
+    expect(result==0,"A running executable relaunches after its folder is renamed");
+    expect(followed,"The renamed executable is found by file identity");
+    expect(missing,"A deleted executable is reported as missing");
+}
 int main(int argc,char** argv){try {
+    if(argc>1&&!std::strcmp(argv[1],"--relocated"))return 77;
+    if(argc>1&&!std::strcmp(argv[1],"--relocate"))return relocateSelf();
     if(argc>1&&!std::strcmp(argv[1],"--live")) {
         GoogleClock clock;clock.sync(ClockSync::Refresh);
         for(int i=0;i<600;++i){auto reading=clock.read();if(reading.synchronized){std::wcout<<L"Google UTC seconds: "<<reading.utcMilliseconds/1000<<L"; local: "<<formattedTaskTime(reading.utcMilliseconds/1000)<<L"; "<<utcOffsetText(utcOffsetMinutes(localTaskTime(reading.utcMilliseconds/1000),reading.utcMilliseconds/1000))<<(reading.httpsFallback?L"; source=Google HTTPS":L"; source=Google NTP")<<L'\n';return 0;}if(!reading.syncing){std::wcerr<<reading.error<<L'\n';return 1;}Sleep(50);}
         std::cerr<<"Google time synchronization timed out.\n";return 1;
     }
+    relocation();
     NtpPacket request{},response{};request[0]=0x23;for(int i=40;i<48;++i)request[i]=static_cast<unsigned char>(i);
     response[0]=0x24;response[1]=1;std::copy(request.begin()+40,request.end(),response.begin()+24);
     std::int64_t base=1796925600000LL;stamp(response,32,base);stamp(response,40,base+10);

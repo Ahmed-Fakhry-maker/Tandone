@@ -6,6 +6,7 @@
 #include <objbase.h>
 #include "google_time.h"
 #include "google_http.h"
+#include "executable_location.h"
 #include "../domain/ntp_time.h"
 #include <atomic>
 
@@ -35,15 +36,14 @@ DWORD setWindowsUtc(std::int64_t milliseconds) {
     return ERROR_SUCCESS;
 }
 DWORD requestClockElevation() {
-    wchar_t executable[32768]{};
-    DWORD length=GetModuleFileNameW(nullptr,executable,32768);
-    if(!length||length>=32768)return ERROR_BAD_PATHNAME;
+    const std::wstring executable=executableLocation().current();
+    if(executable.empty())return ERROR_FILE_NOT_FOUND;
     // Run only the clock operation. Never pass a caller-supplied timestamp or data folder.
     SHELLEXECUTEINFOW launch{};
     launch.cbSize=sizeof(launch);
     launch.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_DDEWAIT|SEE_MASK_FLAG_NO_UI;
     launch.lpVerb=L"runas";
-    launch.lpFile=executable;
+    launch.lpFile=executable.c_str();
     launch.lpParameters=clockHelperSwitch;
     launch.nShow=SW_HIDE;
     HRESULT initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);

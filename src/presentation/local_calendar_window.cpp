@@ -201,6 +201,8 @@ struct LocalCalendarWindow::Impl {
         case ComputerClockStatus::Failed:
             if(reading.computerClock.error==ERROR_INVALID_TIME)heading+=L"Could not refresh Google time after approval. Try again.";
             else if(reading.computerClock.error==ERROR_TIME_SKEW)heading+=L"Windows time still differs from Tandone. Try again.";
+            else if(reading.computerClock.error==ERROR_FILE_NOT_FOUND||reading.computerClock.error==ERROR_PATH_NOT_FOUND)
+                heading+=L"Tandone was moved or deleted while running. Exit and reopen it, then try again.";
             else heading+=L"Windows sync failed (error "+number(reading.computerClock.error)+L"). Try again.";
             break;
         case ComputerClockStatus::NotChecked:heading+=L"Fresh Google time unavailable. Windows date and time were left unchanged.";break;
