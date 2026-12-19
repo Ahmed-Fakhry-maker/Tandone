@@ -169,8 +169,12 @@ into Windows. The computer must be awake and your Windows session signed in.
 Double-click the tray icon or open Tandone.exe to reopen the window. The tray
 menu's Exit pauses Adhan until the next launch or Windows sign-in.
 Change the lead time or choose Off in the timetable. Preview Adhan tests the
-recording. Press OK to dismiss a reminder and stop its audio. Windows volume
-and mute settings apply. Prayers that have already started are skipped.
+recording. A reminder appears in the middle of the screen you are using, above
+all apps, so you can dismiss it without minimizing or closing anything.
+Playing audio or video is paused, and other apps stay muted until you press
+OK to dismiss the reminder and stop the Adhan. Paused media stays paused.
+Windows volume and mute settings apply to the Adhan itself. Prayers that
+have already started are skipped.
 Choosing Off or forgetting your city disables automatic Adhan startup.
 Windows Startup settings can also disable Tandone's startup entry.
 Explicit --data-dir runs never change Windows startup registration.

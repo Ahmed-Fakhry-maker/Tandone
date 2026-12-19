@@ -3,6 +3,7 @@
 #include "responsive_layout.h"
 #include "message_dialog.h"
 #include "../platform/adhan_audio.h"
+#include "../platform/media_pause.h"
 #include "../platform/google_time.h"
 #include "../platform/prayer_location.h"
 #include "../platform/task_time.h"
@@ -188,11 +189,15 @@ struct PrayerWindow::Impl {
         auto local=zone.local(event.utc);
         std::wstring body=std::wstring(names[event.index])+L" at "+hhmm(local)+L"\r\n"+choice.city.name+
             L"\r\n\r\n"+remaining(event.utc-clock.read().utcMilliseconds/1000)+
-            L".\r\n\r\nPress OK to dismiss and stop the Adhan.";
-        AdhanAudio audio;
-        if(!audio.play())body+=L"\r\nThe Adhan audio could not be played on this computer.";
-        bool shown=ui::showMessage(window&&IsWindowVisible(window)?window:owner,adhan,adhan,body);
-        audio.stop();
+            L".\r\n\r\nOther audio and video are paused or muted. Press OK to dismiss and stop the Adhan.";
+        bool shown=false;
+        {
+            MediaPause quiet;
+            AdhanAudio audio;
+            if(!audio.play())body+=L"\r\nThe Adhan audio could not be played on this computer.";
+            shown=ui::showAlert(window&&IsWindowVisible(window)?window:owner,adhan,adhan,body);
+            audio.stop();
+        }
         if(shown) {
             choice.reminders.acknowledge(event);
             prayer::savePrayerDelivery(file,event.index,event.utc);

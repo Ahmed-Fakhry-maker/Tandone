@@ -6,6 +6,10 @@ namespace dayapp { namespace ui {
 // Returns true only when Windows successfully displayed and dismissed the dialog.
 bool showMessage(HWND owner, const std::wstring& caption, const std::wstring& heading,
                  const std::wstring& body, bool error = false);
+// Like showMessage, but above all apps, centered on the active screen and given keyboard focus
+// even while Tandone is minimized or running only in the tray. Disables owner while shown.
+bool showAlert(HWND owner, const std::wstring& caption, const std::wstring& heading,
+               const std::wstring& body);
 bool confirmMessage(HWND owner, const std::wstring& caption, const std::wstring& heading,
                     const std::wstring& body);
 } }

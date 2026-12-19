@@ -74,6 +74,21 @@ void CALLBACK modalTest(HWND,UINT,UINT_PTR timer,DWORD) {
     }catch(const std::exception& e){modalError=e.what();}
     EndDialog(dialog,IDCANCEL);
 }
+HWND alertOwner=nullptr;
+void CALLBACK alertTest(HWND,UINT,UINT_PTR timer,DWORD) {
+    KillTimer(nullptr,timer);
+    HWND dialog=ownWindow(L"#32770");
+    try {
+        expect((GetWindowLongPtrW(dialog,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0,"alert stays above all apps");
+        expect(GetWindow(dialog,GW_OWNER)==nullptr,"alert does not depend on a hidden or minimized owner");
+        expect(!IsWindowEnabled(alertOwner),"alert keeps Tandone modal");
+        RECT r{};GetWindowRect(dialog,&r);
+        MONITORINFO info{};info.cbSize=sizeof(info);GetMonitorInfoW(MonitorFromWindow(dialog,MONITOR_DEFAULTTONEAREST),&info);
+        int dx=(r.left+r.right)-(info.rcWork.left+info.rcWork.right),dy=(r.top+r.bottom)-(info.rcWork.top+info.rcWork.bottom);
+        expect(dx>=-2&&dx<=2&&dy>=-2&&dy<=2,"alert centered on the screen");
+    }catch(const std::exception& e){modalError=e.what();}
+    EndDialog(dialog,IDOK);
+}
 }
 int main() {
     INITCOMMONCONTROLSEX init{sizeof(init),ICC_LISTVIEW_CLASSES|ICC_DATE_CLASSES|ICC_STANDARD_CLASSES};InitCommonControlsEx(&init);
@@ -97,7 +112,12 @@ int main() {
         DeleteFileW(file.c_str());RemoveDirectoryW(folder);
         SetTimer(nullptr,0,50,modalTest);ui::confirmMessage(owner,L"Resize check",L"Reset stopwatch and clear recorded laps?",L"A long message wraps within the body.\nThe body scrolls when the window is short.\nThe confirmation actions remain visible.");
         expect(modalError.empty(),modalError);
-        std::cout<<"PASS: "<<checks<<" window layout checks across five sizes, both prayer modes, and confirmation dialog.\n";
+        ShowWindow(owner,SW_MINIMIZE);alertOwner=owner;
+        SetTimer(nullptr,0,50,alertTest);
+        expect(ui::showAlert(owner,L"Adhan",L"Adhan",L"Dhuhr at 12:00"),"alert dismissed");
+        expect(modalError.empty(),modalError);
+        expect(IsWindowEnabled(owner)!=FALSE,"owner enabled after alert");
+        std::cout<<"PASS: "<<checks<<" window layout checks across five sizes, both prayer modes, confirmation dialog, and prayer alert.\n";
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';result=1;}
     DestroyWindow(owner);Gdiplus::GdiplusShutdown(token);return result;
 }

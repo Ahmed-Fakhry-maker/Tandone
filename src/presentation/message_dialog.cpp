@@ -6,19 +6,38 @@
 
 namespace dayapp { namespace ui {
 namespace {
+const UINT_PTR alertTimer=1;
+RECT activeWorkArea() {
+    HWND active=GetForegroundWindow();POINT cursor{};
+    HMONITOR monitor=active?MonitorFromWindow(active,MONITOR_DEFAULTTONEAREST):
+        (GetCursorPos(&cursor)?MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST):MonitorFromWindow(nullptr,MONITOR_DEFAULTTOPRIMARY));
+    MONITORINFO info{};info.cbSize=sizeof(info);GetMonitorInfoW(monitor,&info);return info.rcWork;
+}
+// Windows only lets the foreground app activate windows; sharing its input queue briefly lets a
+// background reminder take keyboard focus. If Windows still refuses, flash the taskbar button.
+void forceForeground(HWND window) {
+    HWND active=GetForegroundWindow();
+    DWORD self=GetCurrentThreadId(),other=active?GetWindowThreadProcessId(active,nullptr):0;
+    bool attached=other&&other!=self&&AttachThreadInput(self,other,TRUE);
+    BringWindowToTop(window);SetForegroundWindow(window);SetActiveWindow(window);
+    if(attached)AttachThreadInput(self,other,FALSE);
+    if(GetForegroundWindow()!=window) {
+        FLASHWINFO flash{sizeof(flash),window,FLASHW_ALL|FLASHW_TIMERNOFG,0,0};FlashWindowEx(&flash);
+    }
+}
 struct MessageDialog {
     const std::wstring& caption;
     const std::wstring& heading;
     const std::wstring& body;
-    bool error,question;
+    bool error,question,alert;
     Palette palette;
     HFONT normal=nullptr, headingFont=nullptr, buttonFont=nullptr;
     HBRUSH background=nullptr;
     HWND text=nullptr, close=nullptr, cancel=nullptr;
     int dpi=96;
     explicit MessageDialog(const std::wstring& caption, const std::wstring& heading,
-                           const std::wstring& body, bool error, bool question)
-        : caption(caption), heading(heading), body(body), error(error),question(question) { palette.update(); }
+                           const std::wstring& body, bool error, bool question, bool alert)
+        : caption(caption), heading(heading), body(body), error(error),question(question),alert(alert) { palette.update(); }
     ~MessageDialog() {
         for(HFONT font:{normal,headingFont,buttonFont})if(font)DeleteObject(font);
         if(background)DeleteObject(background);
@@ -81,19 +100,33 @@ struct MessageDialog {
             SendMessageW(window,DM_SETDEFID,self->question?IDCANCEL:IDOK,0);
             HWND parent=GetWindow(window,GW_OWNER);
             RECT work=monitorWorkArea(parent),owner{};
+            if(self->alert) {
+                // Center on the screen the person is using, not on Tandone's (possibly hidden) window.
+                work=activeWorkArea();
+                SetWindowPos(window,nullptr,work.left,work.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+                self->dpi=windowDpi(window);self->fonts();
+            }
             if(!parent||IsIconic(parent)||!GetWindowRect(parent,&owner))owner=work;
             int lines=1+static_cast<int>(std::count(self->body.begin(),self->body.end(),L'\n'));
             int width=std::min(self->px(650),static_cast<int>(work.right-work.left));
             int height=std::min(self->px(std::min(690,std::max(360,lines*21+240))),static_cast<int>(work.bottom-work.top));
             int x=std::max(work.left,std::min(work.right-width,owner.left+(owner.right-owner.left-width)/2));
             int y=std::max(work.top,std::min(work.bottom-height,owner.top+(owner.bottom-owner.top-height)/2));
-            SetWindowPos(window,HWND_TOP,x,y,width,height,0);self->layout(window);
-            SetFocus(self->question?self->cancel:self->close);SetForegroundWindow(window);return FALSE;
+            SetWindowPos(window,self->alert?HWND_TOPMOST:HWND_TOP,x,y,width,height,self->alert?SWP_SHOWWINDOW:0);self->layout(window);
+            SetFocus(self->question?self->cancel:self->close);
+            if(self->alert){forceForeground(window);SetTimer(window,alertTimer,1500,nullptr);}
+            else SetForegroundWindow(window);
+            return FALSE;
         }
         if(!self)return FALSE;
         switch(message) {
         case WM_COMMAND:if(LOWORD(w)==IDOK||LOWORD(w)==IDYES||LOWORD(w)==IDCANCEL){EndDialog(window,self->question?LOWORD(w):IDOK);return TRUE;}break;
         case WM_CLOSE:EndDialog(window,self->question?IDCANCEL:IDOK);return TRUE;
+        case WM_TIMER:
+            // Stay above windows that become topmost later, such as a video entering full screen.
+            if(w==alertTimer)SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+            return TRUE;
+        case WM_DESTROY:if(self->alert)KillTimer(window,alertTimer);break;
         case WM_SIZE:if(w!=SIZE_MINIMIZED)self->layout(window);return TRUE;
         case WM_GETMINMAXINFO:minimumClientSize(window,l,self->dpi,360,240);return TRUE;
         case 0x02E0:{self->dpi=HIWORD(w);self->fonts();auto r=reinterpret_cast<RECT*>(l);
@@ -122,19 +155,30 @@ struct MessageDialog {
     }
 };
 }
-static INT_PTR runMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body,bool error,bool question) {
-    MessageDialog state(caption,heading,body,error,question);
+static INT_PTR runMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body,bool error,bool question,bool alert=false) {
+    MessageDialog state(caption,heading,body,error,question,alert);
     DLGTEMPLATE dialog{};dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_MAXIMIZEBOX|WS_CLIPCHILDREN|DS_MODALFRAME|DS_CENTER;
-    dialog.dwExtendedStyle=WS_EX_CONTROLPARENT;dialog.cx=400;dialog.cy=260;
+    dialog.dwExtendedStyle=WS_EX_CONTROLPARENT|(alert?WS_EX_TOPMOST|WS_EX_APPWINDOW:0);dialog.cx=400;dialog.cy=260;
     std::vector<WORD> memory((sizeof(dialog)+3*sizeof(WORD)+sizeof(WORD)-1)/sizeof(WORD),0);
     std::memcpy(memory.data(),&dialog,sizeof(dialog));
     if(error)MessageBeep(MB_ICONERROR);
-    INT_PTR result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),reinterpret_cast<DLGTEMPLATE*>(memory.data()),owner,MessageDialog::procedure,reinterpret_cast<LPARAM>(&state));
-    if(result==-1) return MessageBoxW(owner,body.c_str(),caption.c_str(),question?MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2:MB_OK|(error?MB_ICONERROR:MB_ICONINFORMATION));
+    // An alert has no owner, so a hidden or minimized Tandone window cannot hide it; the windows
+    // it would have disabled are disabled here instead, keeping the reminder modal.
+    std::vector<HWND> disabled;
+    if(alert&&owner)for(HWND w:{owner,GetAncestor(owner,GA_ROOTOWNER)})
+        if(w&&IsWindowEnabled(w)){EnableWindow(w,FALSE);disabled.push_back(w);}
+    HWND parent=alert?nullptr:owner;
+    INT_PTR result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),reinterpret_cast<DLGTEMPLATE*>(memory.data()),parent,MessageDialog::procedure,reinterpret_cast<LPARAM>(&state));
+    if(result==-1) result=MessageBoxW(parent,body.c_str(),caption.c_str(),question?MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2:
+        MB_OK|(error?MB_ICONERROR:MB_ICONINFORMATION)|(alert?MB_TOPMOST|MB_SETFOREGROUND|MB_SYSTEMMODAL:0));
+    for(HWND w:disabled)EnableWindow(w,TRUE);
     return result;
 }
 bool showMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body,bool error) {
     return runMessage(owner,caption,heading,body,error,false)==IDOK;
+}
+bool showAlert(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body) {
+    return runMessage(owner,caption,heading,body,false,false,true)==IDOK;
 }
 bool confirmMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body) {
     return runMessage(owner,caption,heading,body,false,true)==IDYES;
