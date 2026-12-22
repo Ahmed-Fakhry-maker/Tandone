@@ -17,11 +17,15 @@ struct Preference {
     bool hanafi=false;
     int reminderMinutes=15;
     ReminderState reminders{};
+    // The city follows the computer's Windows location instead of a hand-picked city.
+    bool automatic=false;
     Settings settings() const {
         return {city.latitude,city.longitude,method==Automatic?methodFor(city.country):method,hanafi};
     }
 };
 std::vector<City> findCities(const std::wstring& search);
+// The offline city closest to a position, for locations reported by Windows. Distance in km.
+City nearestCity(double latitude,double longitude,double* distanceKm=nullptr);
 Preference loadPreference(const std::wstring& file);
 void savePreference(const std::wstring& file,const Preference& choice);
 void savePrayerDelivery(const std::wstring& file,int index,std::int64_t utc);

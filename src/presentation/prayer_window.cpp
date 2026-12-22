@@ -3,11 +3,13 @@
 #include "responsive_layout.h"
 #include "message_dialog.h"
 #include "../platform/adhan_audio.h"
+#include "../platform/device_location.h"
 #include "../platform/media_pause.h"
 #include "../platform/google_time.h"
 #include "../platform/prayer_location.h"
 #include "../platform/task_time.h"
 #include <commctrl.h>
+#include <memory>
 
 #ifndef WM_DPICHANGED
 #define WM_DPICHANGED 0x02E0
@@ -19,7 +21,9 @@
 namespace dayapp {
 namespace {
 enum { SearchCity=1001, Results, Method, School, Apply, Cancel, Forget, Change, Banner,
-       Reminder=1050, Preview, FirstRow=1100 };
+       Locate=1040, Reminder=1050, Preview, FirstRow=1100 };
+constexpr UINT locationSettingsMessage=WM_APP+1;
+constexpr DWORD locateTimeout=30000,locateEvery=60*60*1000,locateRetry=15*60*1000;
 const int reminderMinutes[]={0,5,10,15,30};
 const wchar_t* reminderNames[]={L"Off",L"5 minutes before",L"10 minutes before",L"15 minutes before",L"30 minutes before"};
 const wchar_t* adhan=L"Adhan by Sheikh Ali Al Mulla";
@@ -53,14 +57,19 @@ struct PrayerWindow::Impl {
     prayer::CityClock zone;
     prayer::Schedule times;
     int day=0,highlight=-1,dpi=96;
-    bool editing=false;
+    bool editing=false,statusError=true;
     std::vector<prayer::City> matches;
+    // Automatic location: one Windows location request at a time, polled by tick().
+    std::unique_ptr<DeviceLocation> locator;
+    DWORD locateStarted=0,lastLocate=0;
+    bool locateInteractive=false,locatedOnce=false;
+    std::wstring locationNote,settingsProblem;
     std::wstring nextTitle,nextValue,countdown,labels[prayer::Count];
     HWND window=nullptr,sidebar=nullptr,heading=nullptr,intro=nullptr,searchLabel=nullptr,search=nullptr;
     HWND results=nullptr,empty=nullptr,methodLabel=nullptr,method=nullptr,schoolLabel=nullptr,school=nullptr;
     HWND apply=nullptr,cancel=nullptr,forget=nullptr,status=nullptr;
     HWND change=nullptr,city=nullptr,date=nullptr,banner=nullptr,rows[prayer::Count]{},note=nullptr;
-    HWND reminderLabel=nullptr,reminder=nullptr,preview=nullptr;
+    HWND reminderLabel=nullptr,reminder=nullptr,preview=nullptr,locate=nullptr;
     HFONT normal=nullptr,title=nullptr,bold=nullptr,smallFont=nullptr;
     HBRUSH canvas=nullptr,surface=nullptr;
     ui::Palette palette;
@@ -84,7 +93,70 @@ struct PrayerWindow::Impl {
         } catch(const std::exception& e) {problem=fromUtf8(e.what());}
         tick();
     }
+    void setStatus(const std::wstring& text,bool error) {
+        statusError=error;
+        setText(status,text);
+    }
+    void startLocate(bool interactive) {
+        locator.reset();
+        locateInteractive=interactive;locatedOnce=true;lastLocate=GetTickCount();
+        if(interactive){EnableWindow(locate,FALSE);setStatus(L"Finding your location...",false);}
+        auto access=locationAccess();
+        if(access!=LocationAccess::Allowed){locationFailed(locationProblem(access),true);return;}
+        locator.reset(new DeviceLocation);
+        locateStarted=GetTickCount();
+    }
+    void stopLocate() {
+        locator.reset();
+        if(locateInteractive){locateInteractive=false;EnableWindow(locate,TRUE);setStatus(L"",true);}
+    }
+    void locationFailed(const std::wstring& message,bool fixable) {
+        bool interactive=locateInteractive;
+        locator.reset();locateInteractive=false;
+        if(interactive) {
+            EnableWindow(locate,TRUE);
+            setStatus(message,true);
+            if(fixable&&window){settingsProblem=message;PostMessageW(window,locationSettingsMessage,0,0);}
+        } else if(choice.automatic) {
+            locationNote=L"Could not update your location, so "+choice.city.name+L" is still used. "+message;
+        }
+    }
+    void pollLocation() {
+        if(!locator)return;
+        try {
+            Coordinates position;
+            auto result=locator->poll(position);
+            if(result==LocationResult::Waiting&&GetTickCount()-locateStarted<locateTimeout)return;
+            if(result!=LocationResult::Found) {
+                if(result==LocationResult::Waiting)result=LocationResult::Unavailable;
+                locationFailed(locationProblem(result),result==LocationResult::Denied);
+                return;
+            }
+            locator.reset();
+            bool interactive=locateInteractive;
+            locateInteractive=false;
+            if(interactive){EnableWindow(locate,TRUE);setStatus(L"",true);}
+            // A manual city chosen while a background check ran wins.
+            if(!interactive&&!choice.automatic)return;
+            locationNote.clear();
+            auto city=prayer::nearestCity(position.latitude,position.longitude);
+            if(!interactive&&city.id==choice.city.id)return;
+            prayer::Preference selected=choice;
+            selected.city=city;selected.automatic=true;
+            prayer::CityClock selectedZone;
+            selectedZone.select(city.zone);
+            prayer::savePreference(file,selected);
+            choice=selected;zone=selectedZone;day=0;problem.clear();
+            // A background move must not interrupt someone choosing a city.
+            if(window&&IsWindowVisible(window)&&(interactive||!editing))display();
+        } catch(const std::exception& e) {
+            locationFailed(fromUtf8(e.what()),false);
+        }
+    }
     void tick() {
+        pollLocation();
+        if(choice.automatic&&!locator&&
+           (!locatedOnce||GetTickCount()-lastLocate>=(locationNote.empty()?locateEvery:locateRetry)))startLocate(false);
         if(!problem.empty()){setSummary(L"Check location");return;}
         if(!choice.city.id){setSummary(L"Set location");return;}
         try {
@@ -131,6 +203,8 @@ struct PrayerWindow::Impl {
             if(next.index<0)footer+=L"\r\nNo complete schedule for this date. Check your local timetable.";
             else if(times.today.adjusted)footer+=L"\r\nHigh-latitude twilight times use the angle-based rule.";
             else footer+=L"\r\nTimes may differ from your local mosque's timetable.";
+            if(choice.automatic)footer+=L"\r\n"+(locationNote.empty()?
+                std::wstring(L"Location follows your Windows location and updates automatically."):locationNote);
             relayout=relayout||windowText(note)!=footer;setText(note,footer);if(relayout)layout();
         } catch(const std::exception& e) {
             problem=fromUtf8(e.what());
@@ -158,7 +232,7 @@ struct PrayerWindow::Impl {
     void mode(bool setupMode) {
         editing=setupMode;
         setText(heading,editing?L"Where are you?":L"Prayer times");
-        for(HWND c:{intro,searchLabel,search,results,methodLabel,method,schoolLabel,school,status,apply,cancel})
+        for(HWND c:{intro,searchLabel,search,locate,results,methodLabel,method,schoolLabel,school,status,apply,cancel})
             ShowWindow(c,editing?SW_SHOWNA:SW_HIDE);
         ShowWindow(forget,editing&&choice.city.id?SW_SHOWNA:SW_HIDE);
         ShowWindow(empty,SW_HIDE);
@@ -172,7 +246,7 @@ struct PrayerWindow::Impl {
         SendMessageW(school,CB_SETCURSEL,choice.hanafi,0);
         SetWindowTextW(search,choice.city.name.c_str());
         SendMessageW(search,EM_SETSEL,0,-1);
-        setText(status,problem);
+        if(!locateInteractive)setStatus(problem,true);
         SetFocus(search);
     }
     void display() {
@@ -211,11 +285,15 @@ struct PrayerWindow::Impl {
             return;
         }
         if(id==Change){setup();return;}
+        if(id==Locate){startLocate(true);return;}
         if(id==Cancel) {
+            // Cancel abandons a lookup started here, not the hourly automatic check.
+            if(locateInteractive)stopLocate();
             if(choice.city.id&&problem.empty())display();
             else ShowWindow(window,SW_HIDE);
         }
         if(id==Forget) {
+            stopLocate();
             prayer::savePreference(file,{});
             auto delivered=choice.reminders;
             choice={};choice.reminders=delivered;problem.clear();day=0;
@@ -228,10 +306,13 @@ struct PrayerWindow::Impl {
                                     SendMessageW(school,CB_GETCURSEL,0,0)==1};
         selected.reminderMinutes=choice.reminderMinutes;
         selected.reminders=choice.reminders;
+        // A city picked by hand turns automatic location off.
+        selected.automatic=false;
         prayer::CityClock selectedZone;
         selectedZone.select(selected.city.zone);
         prayer::savePreference(file,selected);
-        choice=selected;zone=selectedZone;day=0;problem.clear();
+        stopLocate();
+        choice=selected;zone=selectedZone;day=0;problem.clear();locationNote.clear();
         display();
     }
 
@@ -266,11 +347,12 @@ struct PrayerWindow::Impl {
         auto label=[&](const wchar_t* value){return control(L"STATIC",value,0,SS_LEFT);};
         auto button=[&](const wchar_t* value,int id){return control(L"BUTTON",value,id,WS_TABSTOP|BS_OWNERDRAW);};
         heading=control(L"STATIC",L"Prayer times",0,WS_VISIBLE);
-        intro=label(L"Choose a city for local prayer times. Your choice is saved offline.");
+        intro=label(L"Choose a city, or let Windows find your location. Your choice is saved offline.");
         searchLabel=label(L"&City or town");
         search=control(L"EDIT",L"",SearchCity,WS_TABSTOP|ES_AUTOHSCROLL,WS_EX_CLIENTEDGE);
         SendMessageW(search,EM_LIMITTEXT,128,0);
         SendMessageW(search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search by city name"));
+        locate=button(L"Use my location",Locate);
         results=control(L"LISTBOX",L"",Results,WS_TABSTOP|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,WS_EX_CLIENTEDGE);
         empty=control(L"STATIC",L"",0,SS_CENTER|SS_CENTERIMAGE);
         methodLabel=label(L"Calculation &method");
@@ -310,7 +392,7 @@ struct PrayerWindow::Impl {
         place(heading,0,17,width-158,40);
         if(editing) {
             place(intro,0,62,width,38);
-            place(searchLabel,0,103,width,22);place(search,0,131,width,31);
+            place(searchLabel,0,103,width,22);place(search,0,131,width-162,31);place(locate,width-150,129,150,35);
             int footer=narrow?h-330:h-196;
             place(results,0,168,width,footer-180);place(empty,0,168,width,footer-180);
             if(narrow) {
@@ -401,13 +483,18 @@ struct PrayerWindow::Impl {
         case WM_DRAWITEM:draw(*reinterpret_cast<DRAWITEMSTRUCT*>(l));return TRUE;
         case WM_CTLCOLORSTATIC:{
             auto c=reinterpret_cast<HWND>(l);auto dc=reinterpret_cast<HDC>(w);
-            SetTextColor(dc,c==status?palette.danger:c==heading||c==city?palette.text:palette.muted);
+            SetTextColor(dc,c==status?(statusError?palette.danger:palette.muted):c==heading||c==city?palette.text:palette.muted);
             SetBkColor(dc,palette.canvas);return reinterpret_cast<LRESULT>(canvas);}
         case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{
             auto dc=reinterpret_cast<HDC>(w);SetTextColor(dc,palette.text);SetBkColor(dc,palette.surface);
             return reinterpret_cast<LRESULT>(surface);}
         case WM_ERASEBKGND:{
             RECT r{};GetClientRect(window,&r);FillRect(reinterpret_cast<HDC>(w),&r,canvas);return 1;}
+        case locationSettingsMessage:
+            if(ui::confirmMessage(window,L"Prayer times",L"Turn on location",settingsProblem+
+                L"\r\n\r\nOpen Windows location settings now? After turning location on, choose Use my location again.",L"Open settings"))
+                openLocationSettings();
+            return 0;
         case WM_CLOSE:ShowWindow(window,SW_HIDE);return 0;
         case WM_NCDESTROY:SetWindowLongPtrW(window,GWLP_USERDATA,0);window=nullptr;return 0;
         }
@@ -423,7 +510,7 @@ struct PrayerWindow::Impl {
         try{return self->dispatch(message,w,l);}
         catch(const std::exception& e) {
             if(message==WM_CREATE)return -1;
-            setText(self->status,fromUtf8(e.what()));return 0;
+            self->setStatus(fromUtf8(e.what()),true);return 0;
         }
     }
 };
@@ -475,7 +562,7 @@ bool PrayerWindow::translate(MSG& message) {
         if(message.wParam==VK_DOWN&&focus==impl_->search&&!impl_->matches.empty()){SetFocus(impl_->results);return true;}
         if(message.wParam==VK_RETURN) {
             if(focus==impl_->search||focus==impl_->results)focus=impl_->apply;
-            if(focus==impl_->apply||focus==impl_->cancel||focus==impl_->forget||focus==impl_->change||focus==impl_->preview) {
+            if(focus==impl_->apply||focus==impl_->cancel||focus==impl_->forget||focus==impl_->change||focus==impl_->preview||focus==impl_->locate) {
                 if(IsWindowEnabled(focus))SendMessageW(focus,BM_CLICK,0,0);
                 return true;
             }

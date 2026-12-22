@@ -109,6 +109,8 @@ int main() {
         prayer::Preference pref;auto cities=prayer::findCities(L"Cairo");expect(!cities.empty(),"prayer fixture city");pref.city=cities.front();pref.reminderMinutes=0;
         auto file=std::wstring(folder)+L"\\prayer.ini";prayer::savePreference(file,pref);
         {PrayerWindow window(clock,folder);HWND sidebar=CreateWindowW(L"BUTTON",L"Prayer",WS_CHILD,0,0,100,30,owner,nullptr,wc.hInstance,nullptr);window.attach(sidebar);window.show(owner);check(ownWindow(L"Tandone.PrayerTimes"),"Prayer timetable");DestroyWindow(sidebar);}
+        pref.automatic=true;prayer::savePreference(file,pref);
+        {PrayerWindow window(clock,folder);HWND sidebar=CreateWindowW(L"BUTTON",L"Prayer",WS_CHILD,0,0,100,30,owner,nullptr,wc.hInstance,nullptr);window.attach(sidebar);window.show(owner);check(ownWindow(L"Tandone.PrayerTimes"),"Prayer timetable with automatic location");DestroyWindow(sidebar);}
         DeleteFileW(file.c_str());RemoveDirectoryW(folder);
         SetTimer(nullptr,0,50,modalTest);ui::confirmMessage(owner,L"Resize check",L"Reset stopwatch and clear recorded laps?",L"A long message wraps within the body.\nThe body scrolls when the window is short.\nThe confirmation actions remain visible.");
         expect(modalError.empty(),modalError);

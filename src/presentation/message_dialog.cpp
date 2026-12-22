@@ -30,14 +30,15 @@ struct MessageDialog {
     const std::wstring& heading;
     const std::wstring& body;
     bool error,question,alert;
+    std::wstring action;
     Palette palette;
     HFONT normal=nullptr, headingFont=nullptr, buttonFont=nullptr;
     HBRUSH background=nullptr;
     HWND text=nullptr, close=nullptr, cancel=nullptr;
     int dpi=96;
     explicit MessageDialog(const std::wstring& caption, const std::wstring& heading,
-                           const std::wstring& body, bool error, bool question, bool alert)
-        : caption(caption), heading(heading), body(body), error(error),question(question),alert(alert) { palette.update(); }
+                           const std::wstring& body, bool error, bool question, bool alert, const std::wstring& action)
+        : caption(caption), heading(heading), body(body), error(error),question(question),alert(alert),action(action) { palette.update(); }
     ~MessageDialog() {
         for(HFONT font:{normal,headingFont,buttonFont})if(font)DeleteObject(font);
         if(background)DeleteObject(background);
@@ -91,7 +92,7 @@ struct MessageDialog {
                 0,0,0,0,window,reinterpret_cast<HMENU>(100),nullptr,nullptr);
             SendMessageW(self->text,WM_SETFONT,reinterpret_cast<WPARAM>(self->normal),TRUE);
             SendMessageW(self->text,EM_SETSEL,0,0);
-            self->close=CreateWindowExW(0,L"BUTTON",self->question?L"Reset stopwatch":L"OK",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
+            self->close=CreateWindowExW(0,L"BUTTON",self->question?self->action.c_str():L"OK",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
                 0,0,0,0,window,reinterpret_cast<HMENU>(self->question?IDYES:IDOK),nullptr,nullptr);
             SendMessageW(self->close,WM_SETFONT,reinterpret_cast<WPARAM>(self->buttonFont),TRUE);
             if(self->question)self->cancel=CreateWindowExW(0,L"BUTTON",L"Cancel",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
@@ -155,8 +156,8 @@ struct MessageDialog {
     }
 };
 }
-static INT_PTR runMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body,bool error,bool question,bool alert=false) {
-    MessageDialog state(caption,heading,body,error,question,alert);
+static INT_PTR runMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body,bool error,bool question,bool alert=false,const std::wstring& action=L"OK") {
+    MessageDialog state(caption,heading,body,error,question,alert,action);
     DLGTEMPLATE dialog{};dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_MAXIMIZEBOX|WS_CLIPCHILDREN|DS_MODALFRAME|DS_CENTER;
     dialog.dwExtendedStyle=WS_EX_CONTROLPARENT|(alert?WS_EX_TOPMOST|WS_EX_APPWINDOW:0);dialog.cx=400;dialog.cy=260;
     std::vector<WORD> memory((sizeof(dialog)+3*sizeof(WORD)+sizeof(WORD)-1)/sizeof(WORD),0);
@@ -180,7 +181,7 @@ bool showMessage(HWND owner,const std::wstring& caption,const std::wstring& head
 bool showAlert(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body) {
     return runMessage(owner,caption,heading,body,false,false,true)==IDOK;
 }
-bool confirmMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body) {
-    return runMessage(owner,caption,heading,body,false,true)==IDYES;
+bool confirmMessage(HWND owner,const std::wstring& caption,const std::wstring& heading,const std::wstring& body,const std::wstring& action) {
+    return runMessage(owner,caption,heading,body,false,true,false,action)==IDYES;
 }
 } }

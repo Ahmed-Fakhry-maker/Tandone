@@ -1,4 +1,6 @@
 #include "prayer_location.h"
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace dayapp { namespace prayer {
@@ -57,6 +59,31 @@ std::vector<City> findCities(const std::wstring& search) {
     return prefix;
 }
 
+City nearestCity(double latitude,double longitude,double* distanceKm) {
+    const double radians=3.14159265358979323846/180;
+    double best=-1;
+    const char *bestRow=nullptr,*bestEnd=nullptr;
+    scan([&](const char* row,const char* name,const char* end) {
+        // Row: id, name, then country, latitude and longitude as tab-separated fields.
+        auto country=std::find(name,end,'\t');
+        auto coordinates=country==end?end:std::find(country+1,end,'\t');
+        if(coordinates==end)return true;
+        char* next=nullptr;
+        double lat=std::strtod(coordinates+1,&next);
+        if(next==coordinates+1||next>=end)return true;
+        double lon=std::strtod(next,&next);
+        if(next>end)return true;
+        // Haversine central angle; comparing the intermediate value is enough to rank rows.
+        double a=std::pow(std::sin((lat-latitude)*radians/2),2)+
+                 std::cos(latitude*radians)*std::cos(lat*radians)*std::pow(std::sin((lon-longitude)*radians/2),2);
+        if(best<0||a<best){best=a;bestRow=row;bestEnd=end;}
+        return true;
+    });
+    if(!bestRow)throw std::runtime_error("The offline city list could not be loaded.");
+    if(distanceKm)*distanceKm=2*6371.0*std::asin(std::sqrt(std::min(1.0,best)));
+    return parse(bestRow,bestEnd);
+}
+
 Preference loadPreference(const std::wstring& file) {
     wchar_t buffer[96]{};
     if(!GetPrivateProfileStringW(L"Prayer",L"Location",L"",buffer,96,file.c_str()))return {};
@@ -72,6 +99,7 @@ Preference loadPreference(const std::wstring& file) {
         choice={parse(row,end),static_cast<Method>(method),hanafi!=0};
         return false;
     });
+    choice.automatic=choice.city.id&&GetPrivateProfileIntW(L"Prayer",L"AutomaticLocation",0,file.c_str())==1;
     int minutes=static_cast<int>(GetPrivateProfileIntW(L"Prayer",L"ReminderMinutes",15,file.c_str()));
     choice.reminderMinutes=minutes==0||minutes==5||minutes==10||minutes==15||minutes==30?minutes:15;
     for(int i=0;i<Count;++i) {
@@ -87,7 +115,8 @@ Preference loadPreference(const std::wstring& file) {
 void savePreference(const std::wstring& file,const Preference& choice) {
     std::wstring value=number(choice.city.id)+L" "+number(static_cast<int>(choice.method))+L" "+number(choice.hanafi);
     if(!WritePrivateProfileStringW(L"Prayer",L"ReminderMinutes",number(choice.reminderMinutes).c_str(),file.c_str())||
-       !WritePrivateProfileStringW(L"Prayer",L"Location",choice.city.id?value.c_str():nullptr,file.c_str()))
+       !WritePrivateProfileStringW(L"Prayer",L"Location",choice.city.id?value.c_str():nullptr,file.c_str())||
+       !WritePrivateProfileStringW(L"Prayer",L"AutomaticLocation",choice.city.id&&choice.automatic?L"1":nullptr,file.c_str()))
         throw std::runtime_error("Could not save the location. Check that your data folder is writable.");
 }
 void savePrayerDelivery(const std::wstring& file,int index,std::int64_t utc) {

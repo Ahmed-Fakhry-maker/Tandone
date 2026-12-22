@@ -25,7 +25,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Prayer background test compilation failed.' }
         & ./build/prayer_background_tests.exe
         if ($LASTEXITCODE -ne 0) { throw 'Prayer background tests failed.' }
-        & g++ @common tests/prayer_tests.cpp src/platform/prayer_location.cpp build/resources.o -o build/prayer_tests.exe -ladvapi32
+        & g++ @common tests/prayer_tests.cpp src/platform/prayer_location.cpp build/resources.o -o build/prayer_tests.exe -ladvapi32 -lole32 -luuid -lshell32
         if ($LASTEXITCODE -ne 0) { throw 'Prayer time test compilation failed.' }
         & ./build/prayer_tests.exe
         if ($LASTEXITCODE -ne 0) { throw 'Prayer time tests failed.' }

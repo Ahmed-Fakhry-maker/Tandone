@@ -34,6 +34,12 @@ all five prayers, the time remaining and tomorrow's Fajr after Isha.
 
 Times use the selected city's time zone. Change location lets you change the
 city, calculation method or Asr setting, or forget the saved location.
+Use my location lets Windows find where you are and picks the nearest city.
+Tandone then checks your location every hour and follows you when you move.
+Windows Location must be on (Settings > Privacy > Location, including access
+for desktop apps); Wi-Fi improves accuracy. If it is off, Tandone offers to
+open that page and keeps your last city. Choosing a city by hand turns
+automatic location off.
 City search and calculations work offline. Check your local timetable for
 differences in calculation methods.
 

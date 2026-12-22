@@ -10,6 +10,7 @@ bool showMessage(HWND owner, const std::wstring& caption, const std::wstring& he
 // even while Tandone is minimized or running only in the tray. Disables owner while shown.
 bool showAlert(HWND owner, const std::wstring& caption, const std::wstring& heading,
                const std::wstring& body);
+// Returns true when the person chooses the action button; Cancel is the default.
 bool confirmMessage(HWND owner, const std::wstring& caption, const std::wstring& heading,
-                    const std::wstring& body);
+                    const std::wstring& body, const std::wstring& action = L"Reset stopwatch");
 } }

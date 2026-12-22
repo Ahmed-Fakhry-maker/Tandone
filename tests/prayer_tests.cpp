@@ -1,6 +1,7 @@
 #include "../src/platform/prayer_location.h"
 #include "../src/platform/task_time.h"
 #include "../src/application/prayer_reminder.h"
+#include "../src/platform/device_location.h"
 #include <iostream>
 
 using namespace dayapp;
@@ -82,6 +83,13 @@ void locations() {
     expect(Preference{cairo}.settings().method==Egyptian,"Egyptian default");
     auto london=findCities(L"London");
     expect(london.size()>=2&&london[0].country=="GB"&&london[1].country=="CA","Disambiguate cities");
+    double distance=-1;
+    expect(nearestCity(cairo.latitude,cairo.longitude,&distance).id==cairo.id&&distance<0.01,"Detected position at a city");
+    expect(nearestCity(21.4225,39.8262).country=="SA"&&nearestCity(51.5072,-0.1276).id==london[0].id,"Nearest offline city");
+    auto badr=nearestCity(30.1355,31.7151,&distance);
+    expect(badr.country=="EG"&&distance<10,"Nearby town within a few kilometres");
+    expect(nearestCity(-33.87,151.21).zone==L"AUS Eastern Standard Time","Nearest city across hemispheres");
+    expect(nearestCity(64.18,-51.72,&distance).country=="GL"&&distance<50,"Nearest city near the Arctic");
     CityClock zone;
     zone.select(london[0].zone);
     auto spring=midnight(gregorianDay({2026,3,29}));
@@ -111,16 +119,42 @@ void locations() {
     expect(loadPreference(file).reminderMinutes==0,"Disabled reminder persists");
     WritePrivateProfileStringW(L"Prayer",L"ReminderMinutes",L"-99",file);
     expect(loadPreference(file).reminderMinutes==15,"Invalid reminder lead falls back safely");
+    saved=loadPreference(file);
+    expect(!saved.automatic,"Hand-picked city by default");
+    saved.automatic=true;savePreference(file,saved);
+    expect(loadPreference(file).automatic&&loadPreference(file).city.id==cairo.id,"Automatic location persists");
+    saved.automatic=false;savePreference(file,saved);
+    expect(!loadPreference(file).automatic,"Choosing a city turns automatic location off");
+    saved.automatic=true;savePreference(file,saved);
     savePreference(file,{});
     expect(!loadPreference(file).city.id,"Forget location");
+    expect(!loadPreference(file).automatic,"Forget location turns automatic location off");
     WritePrivateProfileStringW(L"Prayer",L"Location",L"360630 500 1",file);
     expect(!loadPreference(file).city.id,"Corrupt settings discarded");
     DeleteFileW(file);
 }
+void deviceLocation() {
+    expect(locationAccessFrom(true,true,true)==LocationAccess::Allowed,"Location allowed");
+    expect(locationAccessFrom(false,true,true)==LocationAccess::DeviceOff,"Device location off");
+    expect(locationAccessFrom(false,false,false)==LocationAccess::DeviceOff,"Device switch reported first");
+    expect(locationAccessFrom(true,false,true)==LocationAccess::AppsOff,"App location off");
+    expect(locationAccessFrom(true,true,false)==LocationAccess::DesktopAppsOff,"Desktop app location off");
+    expect(locationProblem(LocationAccess::Allowed).empty(),"No problem when allowed");
+    for(auto access:{LocationAccess::DeviceOff,LocationAccess::AppsOff,LocationAccess::DesktopAppsOff})
+        expect(locationProblem(access).find(L"Settings > Privacy > Location")!=std::wstring::npos,"Problem names the setting");
+    expect(locationProblem(LocationResult::Denied)==locationProblem(LocationAccess::DesktopAppsOff),"Denied explains desktop access");
+    expect(!locationProblem(LocationResult::Unavailable).empty(),"Unavailable explains a fallback");
+    locationAccess();
+    // Exercises the hand-declared COM interfaces on this computer, whatever its location settings.
+    DeviceLocation location;
+    Coordinates position;
+    auto result=location.poll(position);
+    expect(result!=LocationResult::Found||(position.latitude>=-90&&position.latitude<=90),"Location report");
+}
 int main() {
     try {
-        calculations();reminders();locations();
-        std::cout<<"PASS: Prayer calculations, reminders, next prayer, city search, time zones and saved settings.\n";
+        calculations();reminders();locations();deviceLocation();
+        std::cout<<"PASS: Prayer calculations, reminders, next prayer, city search, nearest city, location settings, time zones and saved settings.\n";
     } catch(const std::exception& e) {
         std::cerr<<"FAIL: "<<e.what()<<"\n";
         return 1;
